@@ -1,0 +1,9 @@
+{
+  "private": true,
+  "description": "ROS 2 Jazzy in the browser, built on the unkernel SDK",
+  "dependencies": {
+    "@xterm/addon-fit": "^0.10.0",
+    "@xterm/xterm": "^5.5.0",
+    "unkernel": "0.3.0-261208-e33fa0c"
+  }
+}

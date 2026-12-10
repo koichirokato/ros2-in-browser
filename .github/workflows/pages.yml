@@ -1,0 +1,44 @@
+# Build the page and publish it to GitHub Pages.
+# Runs only when started by hand (Actions tab, "Run workflow").
+# First set Settings → Pages → Source to "GitHub Actions".
+name: pages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install erofs-utils
+        run: sudo apt-get update -q && sudo apt-get install -y -q erofs-utils
+      - name: Build the site
+        run: |
+          sudo mkdir -p /opt/rosenv /opt/rosenv-host
+          sudo chown "$USER" /opt/rosenv /opt/rosenv-host
+          ./build.sh
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

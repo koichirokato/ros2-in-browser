@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ROS 2 in the browser (unkernel)</title>
+<!-- The service worker (sw.js) adds COOP / COEP headers and joins the split large files.
+     On the first visit the page registers it and reloads once. -->
+<script>
+  if ("serviceWorker" in navigator && !navigator.serviceWorker.controller) {
+    window.waitingForServiceWorker = true;
+    navigator.serviceWorker.register("sw.js").then(() => navigator.serviceWorker.ready).then(() => location.reload());
+  }
+</script>
+<link rel="stylesheet" href="vendor/xterm/xterm.css">
+<style>
+  html, body { margin: 0; height: 100%; background: #1e1e1e; color: #ddd; font: 14px system-ui, sans-serif; }
+  body { display: flex; flex-direction: column; }
+  header { padding: 8px 12px; display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; }
+  header h1 { font-size: 16px; margin: 0; }
+  #status { color: #9cdcfe; }
+  #term { flex: 1; min-height: 0; padding: 4px 8px; }
+  code { color: #ce9178; }
+</style>
+</head>
+<body>
+<header>
+  <h1>ROS 2 Jazzy in the browser</h1>
+  <span id="status">Starting…</span>
+  <span>Try: <code>ros2 run demo_nodes_cpp talker</code></span>
+</header>
+<div id="term"></div>
+<script src="vendor/xterm/xterm.js"></script>
+<script src="vendor/xterm/addon-fit.js"></script>
+<script type="module" src="main.js"></script>
+</body>
+</html>
