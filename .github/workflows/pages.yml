@@ -1,6 +1,6 @@
-# ブラウザで ROS 2 を動かすページを組み立てて、GitHub Pages に公開する。
-# 手動で実行したときだけ動く（Actions タブの「Run workflow」）。
-# 先にリポジトリの Settings → Pages で、Source を「GitHub Actions」にしておくこと。
+# Build the page and publish it to GitHub Pages.
+# Runs only when started by hand (Actions tab, "Run workflow").
+# First set Settings → Pages → Source to "GitHub Actions".
 name: pages
 
 on:

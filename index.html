@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="ja">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ROS 2 in the browser (unkernel)</title>
-<!-- Service Worker（sw.js）が、COOP / COEP のヘッダーを付け、分割した大きなファイルを組み立てる。
-     初めて開いたときは、登録してから 1 回だけ再読み込みする -->
+<!-- The service worker (sw.js) adds COOP / COEP headers and joins the split large files.
+     On the first visit the page registers it and reloads once. -->
 <script>
   if ("serviceWorker" in navigator && !navigator.serviceWorker.controller) {
     window.waitingForServiceWorker = true;
@@ -26,8 +26,8 @@
 <body>
 <header>
   <h1>ROS 2 Jazzy in the browser</h1>
-  <span id="status">起動しています…</span>
-  <span>例: <code>ros2 run demo_nodes_cpp talker</code></span>
+  <span id="status">Starting…</span>
+  <span>Try: <code>ros2 run demo_nodes_cpp talker</code></span>
 </header>
 <div id="term"></div>
 <script src="vendor/xterm/xterm.js"></script>

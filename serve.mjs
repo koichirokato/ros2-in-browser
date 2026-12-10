@@ -1,7 +1,7 @@
-// dist/ を配信する、Range リクエストに対応した簡単なサーバー（ローカルでの確認用）。
-// 使い方: node serve.mjs [--isolate] [port]
-//   --isolate: COOP / COEP のヘッダーを付ける。付けない場合は GitHub Pages と同じ条件になり、
-//              coi-serviceworker が代わりに付ける。
+// A small static server for dist/ with Range support, for local testing.
+// Usage: node serve.mjs [--isolate] [port]
+//   --isolate: send COOP / COEP headers. Without it the server behaves like GitHub Pages,
+//              and the service worker (sw.js) adds them instead.
 import { createServer } from "node:http";
 import { createReadStream, statSync } from "node:fs";
 import { extname, join, normalize } from "node:path";

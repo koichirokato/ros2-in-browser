@@ -1,6 +1,6 @@
 {
   "private": true,
-  "description": "ブラウザで ROS 2 を動かすページ（unkernel の SDK を使う）",
+  "description": "ROS 2 Jazzy in the browser, built on the unkernel SDK",
   "dependencies": {
     "@xterm/addon-fit": "^0.10.0",
     "@xterm/xterm": "^5.5.0",

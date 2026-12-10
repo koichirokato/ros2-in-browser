@@ -1,8 +1,8 @@
-// Service Worker。次の 2 つを行う。
-// 1. COOP / COEP のヘッダーを付けて、ページを cross-origin isolated にする（複数の CPU に必要）。
-//    GitHub Pages ではサーバーのヘッダーを設定できないため（coi-serviceworker と同じ方法）。
-// 2. parts.json に載っている大きなファイル（ros.erofs など）を、分割したファイル（NAME.000, NAME.001, …）から組み立てて返す。
-//    GitHub Pages は 1 ファイル 100 MB までのため。Range リクエストにも応える。
+// Service worker. It does two things:
+// 1. Adds COOP / COEP headers so the page is cross-origin isolated (needed for several CPUs).
+//    GitHub Pages cannot set response headers (the same approach as coi-serviceworker).
+// 2. Serves the large files listed in parts.json (such as ros.erofs) by joining their parts
+//    (NAME.000, NAME.001, …), Range requests included. GitHub Pages limits files to 100 MB.
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 
@@ -20,7 +20,7 @@ async function serveSplit(req, info, url) {
   const headers = { "Content-Type": "application/octet-stream", "Accept-Ranges": "bytes", "Content-Length": String(end - start + 1), "Cross-Origin-Resource-Policy": "same-origin" };
   if (m) headers["Content-Range"] = `bytes ${start}-${end}/${size}`;
   if (req.method === "HEAD") return new Response(null, { status: m ? 206 : 200, headers });
-  // 必要な分割ファイルの範囲を順に取得して、つなげて流す
+  // Fetch the needed range of each part in turn and stream them joined
   const body = new ReadableStream({
     async start(ctrl) {
       try {
@@ -29,7 +29,7 @@ async function serveSplit(req, info, url) {
           const r = await fetch(`${url}.${String(i).padStart(3, "0")}`, { headers: { Range: `bytes=${a}-${b}` } });
           if (!r.ok) throw new Error(`${r.status} ${r.url}`);
           const buf = new Uint8Array(await r.arrayBuffer());
-          // サーバーが Range を無視して全体を返した場合
+          // the server ignored Range and sent the whole part
           ctrl.enqueue(r.status === 206 ? buf : buf.subarray(a, b + 1));
         }
         ctrl.close();

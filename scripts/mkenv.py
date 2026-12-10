@@ -1,12 +1,12 @@
-"""RoboStack の ROS 2 Jazzy を linux-aarch64 向けにホスト上へ展開する。
+"""Install RoboStack's ROS 2 Jazzy for linux-aarch64 on the host.
 
-unkernel の Debian 13 (aarch64, glibc 2.41) にマウントして使うため、
-ホストが x86-64 でも aarch64 のパッケージを解決・展開する。
-post-link スクリプトはホストで実行できないので実行しない。
+The environment is mounted in unkernel's Debian 13 guest (aarch64, glibc 2.41),
+so aarch64 packages are solved and installed even on an x86-64 host.
+Post-link scripts are not run, since they cannot run on the host.
 
-使い方: python mkenv.py PREFIX SPEC [SPEC ...]
-PREFIX はゲストでマウントするパスと同じにすること（conda はパスを埋め込むため）。
-環境変数 PLATFORM=linux-64 とすると、ホストで使う x86-64 の環境を作る。
+Usage: python mkenv.py PREFIX SPEC [SPEC ...]
+PREFIX must be the path the guest mounts it at (conda embeds the prefix in files).
+With PLATFORM=linux-64 in the environment it makes an x86-64 environment for the host.
 """
 
 import asyncio
@@ -27,7 +27,7 @@ from rattler import (
 
 CHANNELS = ["robostack-jazzy", "conda-forge"]
 PLATFORM = os.environ.get("PLATFORM", "linux-aarch64")
-# unkernel の Debian 13 ゲストに合わせた仮想パッケージ
+# Virtual packages matching unkernel's Debian 13 guest
 VIRTUAL_PACKAGES = [
     ("__glibc", "2.41"),
     ("__linux", "7.3"),
@@ -53,7 +53,7 @@ async def main(prefix: str, specs: list[str]) -> None:
         records,
         prefix,
         platform=Platform(PLATFORM),
-        # ホストで実行できない aarch64 のスクリプトがあるため、post-link は実行しない
+        # Some post-link scripts are aarch64 programs that cannot run on the host
         execute_link_scripts=False,
         show_progress=False,
     )

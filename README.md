@@ -1,74 +1,68 @@
 # ROS 2 in the browser
 
-[unkernel](https://github.com/pithings/unkernel)（Linux を WebAssembly にコンパイルしたもの）の SDK を組み込んだページです。URL を開くと、ブラウザの中で Debian 13 が起動します。ROS 2 Jazzy（RoboStack の linux-aarch64）がマウント済みなので、すぐに `ros2 run` を使えます。インストールも Import の操作も不要です。
+A page that runs ROS 2 Jazzy inside the browser, built on the SDK of [unkernel](https://github.com/pithings/unkernel) (Linux compiled to WebAssembly). Open the URL and Debian 13 boots in the tab with ROS 2 Jazzy (RoboStack, linux-aarch64) already mounted, so `ros2 run` works right away: no install and no disk import.
 
-![ページの画面](docs/web-page.png)
+![The page](docs/web-page.png)
 
-## 仕組み
+## How it works
 
-| ファイル | 内容 |
+| File | What it is |
 | --- | --- |
-| `debian.erofs` | unkernel の Debian 13 のイメージ（78 MB）。unkernel の GitHub Release から取得する |
-| `ros.erofs.000`〜`003` | RoboStack の ROS 2 Jazzy（`/opt/rosenv`）を lz4hc で圧縮した erofs（239 MB）を、64 MiB ごとに分割したもの |
-| `sw.js` | Service Worker。分割したファイルを 1 つのファイルとして返し（Range リクエストに対応）、COOP / COEP のヘッダーを付ける |
-| `main.js` | カーネルを Worker で起動し、`ros.erofs` を `/dev/wdb` として渡して `/opt/rosenv` にマウントする |
+| `debian.erofs` | unkernel's Debian 13 image (78 MB), downloaded from unkernel's GitHub release |
+| `ros.erofs.000` to `003` | RoboStack's ROS 2 Jazzy (`/opt/rosenv`) as lz4hc-compressed erofs (239 MB), split into 64 MiB parts |
+| `sw.js` | Service worker: serves the parts as one file (Range requests included) and adds COOP / COEP headers |
+| `main.js` | Boots the kernel in a worker, attaches `ros.erofs` as `/dev/wdb` and mounts it at `/opt/rosenv` |
 
-- ディスクは HTTP の Range リクエストで、使う部分だけが読み込まれます。起動の準備は約 1.5 秒で終わります。
-- GitHub Pages ではサーバーのヘッダーを設定できません。Service Worker が COOP / COEP を付けるので、ページは cross-origin isolated になり、複数の CPU（既定は 2）で動きます。初めて開いたときは、Service Worker を登録してから 1 回だけ再読み込みします。
-- GitHub Pages は 1 ファイル 100 MB までのため、`ros.erofs` を分割しています。
+- The disks are read lazily with HTTP Range requests: only what is used is downloaded. The page is ready in about 1.5 s.
+- GitHub Pages cannot set response headers. The service worker adds COOP / COEP, so the page is cross-origin isolated and runs on several CPUs (2 by default). On the first visit the page registers the service worker and reloads once.
+- GitHub Pages limits files to 100 MB, so `ros.erofs` is split into parts.
 
-## 測定結果（Chromium、ローカルのサーバー、2 CPU）
+## Measurements (Chromium, local server, 2 CPUs)
 
-| 操作 | 時間 | 取得した量 |
+| Action | Time | Downloaded |
 | --- | --- | --- |
-| ページを開いてから準備ができるまで | 1.5 秒 | ― |
-| `ros2 run demo_nodes_cpp talker`（1 回目）の最初の送信まで | 13.6 秒 | 92 MB |
-| 同（2 回目） | 8.7 秒 | 0 |
-| `ros2 run demo_nodes_py talker`（1 回目）の最初の送信まで | 16.8 秒 | 22 MB |
-| C++ の talker と Python の listener（`ros2 run`、60 秒） | 56 件を送信し、53 件を受信 | ― |
+| Open the page until ready | 1.5 s | - |
+| `ros2 run demo_nodes_cpp talker` until the first message (1st run) | 13.6 s | 92 MB |
+| The same (2nd run) | 8.7 s | 0 |
+| `ros2 run demo_nodes_py talker` until the first message (1st run) | 16.8 s | 22 MB |
+| C++ talker and Python listener (`ros2 run`, 60 s) | 56 sent, 53 received | - |
 
-ネットワーク越しに配信する場合、1 回目は取得の時間が上乗せされます。
+Served over the network, the first run also waits for the downloads.
 
-## 速くするために行ったこと
+## What made it fast
 
-- **Python のバイトコードを入れる。** イメージは読み取り専用なので、`.pyc` がないと import のたびにコンパイルし直します。conda が入れた `.pyc` は更新時刻で照合する方式なので、`-T0`（すべての時刻を 0 にする）で作ったイメージでは使われません。ホストの Python 3.14 で、すべてを `unchecked-hash` 方式で作り直しました（`compileall -f --invalidation-mode unchecked-hash`）。これにより、`ros2 run` の 1 回目は 41 秒から 13 秒に、`ros2 pkg list` は 11.4 秒から 4.0 秒になりました。
-- **読み込みの単位を 1 MiB にする**（`chunkSize`）。
-- **lz4hc で圧縮する。** lzma で圧縮すると 154 MB まで小さくなりますが、unkernel のカーネルではマウントできませんでした（`Cannot allocate memory`）。
+- **Ship Python bytecode.** The image is read-only, so without `.pyc` files every import compiles again. The `.pyc` files conda installs are validated by timestamp, and the image sets every timestamp to 0 (`-T0`), so they were never used. `build.sh` rewrites all of them as `unchecked-hash` with the host's Python 3.14 (`compileall -f --invalidation-mode unchecked-hash`). This took the first `ros2 run` from 41 s to 13 s, and `ros2 pkg list` from 11.4 s to 4.0 s.
+- **Read 1 MiB per request** (`chunkSize`).
+- **Compress with lz4hc.** lzma makes the image 154 MB, but unkernel's kernel cannot mount it (`Cannot allocate memory`).
 
-## 組み立てと確認
+## Build and test
 
-必要なもの: Node.js、Python 3、`mkfs.erofs`（erofs-utils）
+Requires Node.js, Python 3 and `mkfs.erofs` (erofs-utils).
 
 ```sh
-./build.sh                 # dist/ に組み立てる（初回は 3 分ほど）
-node serve.mjs 8080        # http://127.0.0.1:8080/ で配信する（Range に対応）
-node check.mjs             # Chromium で開き、上の測定を行う（Playwright が必要）
+./build.sh                 # build into dist/ (about 3 minutes the first time)
+node serve.mjs 8080        # serve at http://127.0.0.1:8080/ (with Range support)
+node check.mjs             # open it in Chromium and take the measurements above (needs Playwright)
 ```
 
-`build.sh` は、[`scripts/mkenv.py`](scripts/mkenv.py)（py-rattler）で ROS 2 の環境を `/opt/rosenv` に展開します。conda はパスを埋め込むため、ゲストでも同じパスにマウントします。ホストの Python 3.14 は `/opt/rosenv-host` に作ります。
+`build.sh` installs the ROS 2 environment into `/opt/rosenv` with [`scripts/mkenv.py`](scripts/mkenv.py) (py-rattler). conda embeds the prefix in files, so the guest mounts it at the same path. The host Python 3.14 used to compile bytecode goes into `/opt/rosenv-host`.
 
-## GitHub Pages に公開する
+## Publish to GitHub Pages
 
-[`.github/workflows/pages.yml`](.github/workflows/pages.yml) が、`build.sh` で組み立てた `dist/` を GitHub Pages に公開します。手動で実行したときだけ動きます。
+[`.github/workflows/pages.yml`](.github/workflows/pages.yml) builds `dist/` with `build.sh` and publishes it to GitHub Pages. It runs only when started by hand.
 
-1. リポジトリの Settings → Pages で、Source を「GitHub Actions」にする
-2. Actions タブで「pages」を選び、Run workflow を押す
+1. In the repository's Settings → Pages, set Source to "GitHub Actions".
+2. In the Actions tab, choose "pages" and click Run workflow.
 
-注意:
+GitHub Pages on a private repository needs a paid plan, and a published site is visible to anyone.
 
-- 非公開のリポジトリで GitHub Pages を使うには、有料のプランが必要です。また、公開したページは誰でも見られます。
+## Licenses and what is served
 
-## ライセンスと、配信するもの
+The code in this repository is under the MIT License ([LICENSE](LICENSE)). The published site (`dist/`) contains the following third-party software, each under its own license.
 
-このリポジトリのコードは MIT License です（[LICENSE](LICENSE)）。公開するページ（`dist/`）には、次の第三者のソフトウェアが含まれます。いずれも、それぞれのライセンスに従います。
-
-| もの | ライセンス | ソース |
+| Component | License | Source |
 | --- | --- | --- |
-| unkernel の SDK とカーネル（`vendor/unkernel/`） | MIT（SDK）、GPL-2.0-only（Linux カーネル） | <https://github.com/pithings/unkernel>（`package.json` の版） |
-| Debian 13 のイメージ（`debian.erofs`） | 各パッケージのライセンス（DFSG に適合） | <https://github.com/pithings/unkernel/releases>、<https://sources.debian.org/> |
-| ROS 2 Jazzy と依存パッケージ（`ros.erofs.*`、RoboStack / conda-forge） | 各パッケージのライセンス（主に Apache-2.0、BSD など） | <https://robostack.github.io/>、<https://conda-forge.org/> |
-| xterm.js（`vendor/xterm/`） | MIT | <https://github.com/xtermjs/xterm.js> |
-
-## 経緯
-
-もともとは、unkernel で ROS 2 が動くかを検証した作業の一部です。apt で入れる方法、ゲストの外のノードとの通信（rmw_zenoh）、CPU 数による速さの違いなどの検証結果は、元の検証の記録にあります。
+| unkernel SDK and kernel (`vendor/unkernel/`) | MIT (SDK), GPL-2.0-only (Linux kernel) | <https://github.com/pithings/unkernel> (the version in `package.json`) |
+| Debian 13 image (`debian.erofs`) | Each package's license (DFSG-compatible) | <https://github.com/pithings/unkernel/releases>, <https://sources.debian.org/> |
+| ROS 2 Jazzy and its dependencies (`ros.erofs.*`, RoboStack / conda-forge) | Each package's license (mostly Apache-2.0 and BSD) | <https://robostack.github.io/>, <https://conda-forge.org/> |
+| xterm.js (`vendor/xterm/`) | MIT | <https://github.com/xtermjs/xterm.js> |
