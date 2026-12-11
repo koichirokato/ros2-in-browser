@@ -44,7 +44,7 @@ if (globalThis.waitingForServiceWorker) {
     "mkdir -p /opt/rosenv",
     "mount -t erofs -o ro /dev/wdb /opt/rosenv",
     // new shells source the ROS 2 environment
-    "printf '%s\\n' 'export PATH=/opt/rosenv/bin:$PATH ROS_LOCALHOST_ONLY=1' '. /opt/rosenv/setup.bash' > /etc/profile.d/ros.sh",
+    "printf '%s\\n' 'export PATH=/opt/rosenv/bin:$PATH ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST' '. /opt/rosenv/setup.bash' > /etc/profile.d/ros.sh",
     "echo '. /etc/profile.d/ros.sh' >> /etc/bash.bashrc",
   ].join(" && ");
   const r = await vm.exec("sh", ["-c", setup], { user: "root" });
