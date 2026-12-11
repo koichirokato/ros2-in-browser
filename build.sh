@@ -2,16 +2,19 @@
 # Build the page into dist/:
 #   - copy the unkernel SDK and xterm.js from node_modules
 #   - download the Debian image (debian.erofs) from unkernel's GitHub release
-#   - install RoboStack's ROS 2 Jazzy (linux-aarch64) into $PREFIX and pack it as erofs (ros.erofs)
-#   - split ros.erofs into 64 MiB parts for GitHub Pages' 100 MB file limit (sw.js joins them)
-# Requires: Node.js, Python 3, mkfs.erofs (erofs-utils)
+#   - install RoboStack's ROS 2 Jazzy (linux-aarch64) into $PREFIX and pack it as erofs (ros.erofs),
+#     small enough for GitHub Pages' 100 MB file limit
+# Requires: Node.js, Python 3, and mkfs.erofs 1.8 or later (erofs-utils); without it, erofs-utils is
+# built from source, which needs git, autoconf, automake, libtool, pkg-config, liblzma-dev and uuid-dev
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 WORK=${WORK:-$HERE/.work}
 PREFIX=${PREFIX:-/opt/rosenv}
 SPECS=(${SPECS:-ros-jazzy-ros-core ros-jazzy-demo-nodes-cpp ros-jazzy-demo-nodes-py ros-jazzy-rmw-zenoh-cpp})
-# unkernel's kernel cannot mount lzma-compressed erofs (Cannot allocate memory), so use lz4hc
-COMPRESS=${COMPRESS:-lz4hc,12}
+# lzma with a 256 KiB dictionary: unkernel's kernel cannot allocate the default one (up to 8 MiB),
+# and mkfs.erofs only takes dictsize from version 1.8
+COMPRESS=${COMPRESS:-lzma,level=109,dictsize=262144}
+PCLUSTER=${PCLUSTER:-262144}
 DIST=${DIST:-$HERE/dist}
 cd "$HERE"
 [ -d node_modules/unkernel ] || npm i --no-audit --no-fund
@@ -46,14 +49,22 @@ if [ ! -f "$ROS_IMG" ]; then
   [ -x "$HOST_PREFIX/bin/python3" ] || PLATFORM=linux-64 "$WORK/venv/bin/python" "$HERE/scripts/mkenv.py" "$HOST_PREFIX" python=3.14
   HOSTPY=$HOST_PREFIX/bin/python3
   "$HOSTPY" -m compileall -q -f -j0 --invalidation-mode unchecked-hash "$PREFIX/lib/python3.14" >/dev/null || true
-  # Leave out headers and conda metadata, which are not needed at run time
-  mkfs.erofs --quiet --all-root -z"$COMPRESS" -C65536 -Efragments,dedupe -L rosenv -T0 \
-    --exclude-regex='^(include|conda-meta|share/doc|share/man)(/|$)' "$ROS_IMG" "$PREFIX"
+  MKFS=mkfs.erofs
+  if ! mkfs.erofs --help 2>&1 | grep -q dictsize; then
+    MKFS=$WORK/erofs-utils/mkfs/mkfs.erofs
+    if [ ! -x "$MKFS" ]; then
+      rm -rf "$WORK/erofs-utils"
+      git clone -q --depth 1 -b v1.8.10 https://git.kernel.org/pub/scm/linux/kernel/git/xiang/erofs-utils.git "$WORK/erofs-utils"
+      (cd "$WORK/erofs-utils" && ./autogen.sh >/dev/null 2>&1 && ./configure -q --enable-lzma --disable-lz4 --disable-fuse \
+        --without-libdeflate --without-libzstd --without-qpl --without-xxhash && make -s -j"$(nproc)") >/dev/null
+    fi
+  fi
+  # Leave out files that are not needed at run time (scripts/ros-exclude.txt)
+  EXCLUDE=()
+  while read -r re; do EXCLUDE+=(--exclude-regex="$re"); done < <(grep -v -e '^#' -e '^$' "$HERE/scripts/ros-exclude.txt")
+  "$MKFS" --quiet --all-root -z"$COMPRESS" -C"$PCLUSTER" -Efragments,dedupe -L rosenv -T0 "${EXCLUDE[@]}" "$ROS_IMG" "$PREFIX"
 fi
-# Split it, and list the parts in parts.json
-PART=$((64 * 1024 * 1024))
-rm -f "$DIST"/ros.erofs "$DIST"/ros.erofs.[0-9]*
-split -b $PART -d -a 3 "$ROS_IMG" "$DIST/ros.erofs."
-SIZE=$(stat -c %s "$ROS_IMG")
-printf '{"ros.erofs": {"size": %d, "partSize": %d, "count": %d}}\n' "$SIZE" "$PART" $(( (SIZE + PART - 1) / PART )) > "$DIST/parts.json"
+rm -f "$DIST"/ros.erofs.[0-9]* "$DIST/parts.json"   # left by older builds, which split the image
+cp "$ROS_IMG" "$DIST/ros.erofs"
+[ "$(stat -c %s "$ROS_IMG")" -le $((100 * 1024 * 1024)) ] || echo "warning: ros.erofs is over GitHub Pages' 100 MiB file limit" >&2
 ls -la "$DIST" | awk 'NR>1 {print $5, $9}'
