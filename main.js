@@ -63,7 +63,8 @@ function closeTab(tab) {
   if (active === tab) activate(tabs[Math.max(0, i - 1)]);
 }
 
-addEventListener("resize", () => active?.fit.fit());
+// Refit when the terminal area changes size: a window resize, or the header wrapping onto two lines
+new ResizeObserver(() => active?.fit.fit()).observe(terms);
 
 // ---- Kernel ----
 const consoleTab = addTab("Console", { closable: false });

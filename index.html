@@ -15,7 +15,7 @@
 <link rel="stylesheet" href="vendor/xterm/xterm.css">
 <style>
   html, body { margin: 0; height: 100%; background: #1e1e1e; color: #ddd; font: 14px system-ui, sans-serif; }
-  body { display: flex; flex-direction: column; }
+  body { display: flex; flex-direction: column; overflow: hidden; }
   header { padding: 8px 12px; display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; }
   header h1 { font-size: 16px; margin: 0; }
   #status { color: #9cdcfe; }
@@ -28,8 +28,8 @@
   nav button .close:hover { color: #f48771; }
   nav #new-tab { background: none; color: #9cdcfe; }
   nav #new-tab:disabled { color: #555; cursor: default; }
-  #terms { flex: 1; min-height: 0; position: relative; background: #000; }
-  .pane { position: absolute; inset: 0; padding: 4px 8px; visibility: hidden; }
+  #terms { flex: 1; min-height: 0; position: relative; overflow: hidden; background: #000; }
+  .pane { position: absolute; inset: 0; padding: 4px 8px; overflow: hidden; visibility: hidden; }
   .pane.active { visibility: visible; }
 </style>
 </head>
