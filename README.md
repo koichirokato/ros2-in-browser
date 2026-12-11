@@ -4,7 +4,11 @@ A page that runs ROS 2 Jazzy inside the browser, built on the SDK of [unkernel](
 
 ![The page](docs/web-page.png)
 
-tmux is in the image, so one terminal can run several nodes: here `tmux`, `Ctrl+b %` to split it, a C++ talker on the left and a Python listener on the right.
+Each tab is its own terminal: the first is the guest's console, and **+ New tab** (or Alt+T) opens another shell, so a talker and a listener can run side by side. `exit` or × closes a tab.
+
+![A talker on the console and a listener in a new tab](docs/tabs.gif)
+
+To run several nodes in one terminal, tmux is in the image too: here `tmux`, `Ctrl+b %` to split it, a C++ talker on the left and a Python listener on the right.
 
 ![A talker and a listener side by side in tmux](docs/tmux.gif)
 
@@ -15,7 +19,7 @@ tmux is in the image, so one terminal can run several nodes: here `tmux`, `Ctrl+
 | `debian.erofs` | unkernel's Debian 13 image (78 MB), downloaded from unkernel's GitHub release |
 | `ros.erofs.000` to `003` | RoboStack's ROS 2 Jazzy (`/opt/rosenv`) as lz4hc-compressed erofs (239 MB), split into 64 MiB parts |
 | `sw.js` | Service worker: serves the parts as one file (Range requests included) and adds COOP / COEP headers |
-| `main.js` | Boots the kernel in a worker, attaches `ros.erofs` as `/dev/wdb` and mounts it at `/opt/rosenv` |
+| `main.js` | Boots the kernel in a worker, attaches `ros.erofs` as `/dev/wdb` and mounts it at `/opt/rosenv`; each new tab is a shell on its own pty (`vm.spawn`) |
 
 - The disks are read lazily with HTTP Range requests: only what is used is downloaded. The page is ready in about 1.5 s.
 - GitHub Pages cannot set response headers. The service worker adds COOP / COEP, so the page is cross-origin isolated and runs on several CPUs (2 by default). On the first visit the page registers the service worker and reloads once.
@@ -29,7 +33,7 @@ tmux is in the image, so one terminal can run several nodes: here `tmux`, `Ctrl+
 | `ros2 run demo_nodes_cpp talker` until the first message (1st run) | 13.6 s | 92 MB |
 | The same (2nd run) | 8.7 s | 0 |
 | `ros2 run demo_nodes_py talker` until the first message (1st run) | 16.8 s | 22 MB |
-| C++ talker and Python listener (`ros2 run`, 60 s) | 56 sent, 53 received | - |
+| Python listener in a new tab hears the C++ talker on the console | 10.0 s | - |
 
 Served over the network, the first run also waits for the downloads.
 
