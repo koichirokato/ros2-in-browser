@@ -12,6 +12,8 @@ To run several nodes in one terminal, tmux is in the image too: here `tmux`, `Ct
 
 ![A talker and a listener side by side in tmux](docs/tmux.gif)
 
+Known limitations: [docs/limitations.md](docs/limitations.md).
+
 ## How it works
 
 | File | What it is |
