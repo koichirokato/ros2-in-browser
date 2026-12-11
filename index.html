@@ -19,17 +19,28 @@
   header { padding: 8px 12px; display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; }
   header h1 { font-size: 16px; margin: 0; }
   #status { color: #9cdcfe; }
-  #term { flex: 1; min-height: 0; padding: 4px 8px; }
   code { color: #ce9178; }
+  /* Tabs: one terminal per tab; only the active one is shown */
+  nav { display: flex; gap: 2px; padding: 0 8px; align-items: flex-end; }
+  nav button { font: inherit; color: #aaa; background: #2d2d2d; border: 0; border-radius: 6px 6px 0 0; padding: 5px 10px; cursor: pointer; }
+  nav button.active { color: #fff; background: #000; }
+  nav button .close { margin-left: 8px; color: #888; }
+  nav button .close:hover { color: #f48771; }
+  nav #new-tab { background: none; color: #9cdcfe; }
+  nav #new-tab:disabled { color: #555; cursor: default; }
+  #terms { flex: 1; min-height: 0; position: relative; background: #000; }
+  .pane { position: absolute; inset: 0; padding: 4px 8px; visibility: hidden; }
+  .pane.active { visibility: visible; }
 </style>
 </head>
 <body>
 <header>
   <h1>ROS 2 Jazzy in the browser</h1>
   <span id="status">Starting…</span>
-  <span>Try: <code>ros2 run demo_nodes_cpp talker</code></span>
+  <span>Try: <code>ros2 run demo_nodes_cpp talker</code> here and <code>ros2 run demo_nodes_py listener</code> in a new tab</span>
 </header>
-<div id="term"></div>
+<nav id="tabs"><button id="new-tab" title="New tab (Alt+T)" disabled>+ New tab</button></nav>
+<div id="terms"></div>
 <script src="vendor/xterm/xterm.js"></script>
 <script src="vendor/xterm/addon-fit.js"></script>
 <script type="module" src="main.js"></script>
