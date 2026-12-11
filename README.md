@@ -4,6 +4,10 @@ A page that runs ROS 2 Jazzy inside the browser, built on the SDK of [unkernel](
 
 ![The page](docs/web-page.png)
 
+tmux is in the image, so one terminal can run several nodes: here `tmux`, `Ctrl+b %` to split it, a C++ talker on the left and a Python listener on the right.
+
+![A talker and a listener side by side in tmux](docs/tmux.gif)
+
 ## How it works
 
 | File | What it is |
