@@ -6,6 +6,10 @@ A page that runs ROS 2 Jazzy inside the browser, built on the SDK of [unkernel](
 
 Each tab is its own terminal: the first is the guest's console, and **+ New tab** (or Alt+T) opens another shell, so a talker and a listener can run side by side. `exit` or × closes a tab.
 
+To run several nodes in one terminal, tmux is in the image too: here `tmux`, `Ctrl+b %` to split it, a C++ talker on the left and a Python listener on the right.
+
+![A talker and a listener side by side in tmux](docs/tmux.gif)
+
 ## How it works
 
 | File | What it is |
