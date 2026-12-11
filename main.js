@@ -26,7 +26,7 @@ function addTab(title, { closable }) {
   const button = document.createElement("button");
   button.textContent = title;
   nav.insertBefore(button, newTabButton);
-  const tab = { title, pane, term, fit, button, onClose: null };
+  const tab = { pane, term, fit, button, onClose: null };
   button.addEventListener("click", () => activate(tab));
   if (closable) {
     const x = document.createElement("span");
@@ -66,6 +66,12 @@ function closeTab(tab) {
 // Refit when the terminal area changes size: a window resize, or the header wrapping onto two lines
 new ResizeObserver(() => active?.fit.fit()).observe(terms);
 
+// Keys go to `write`; size changes go to `resize`
+function connect(term, write, resize) {
+  term.onData(write);
+  term.onResize(({ cols, rows }) => resize(cols, rows));
+}
+
 // ---- Kernel ----
 const consoleTab = addTab("Console", { closable: false });
 
@@ -92,8 +98,7 @@ if (globalThis.waitingForServiceWorker) {
     onOutput: (b) => term.write(b),
   });
   globalThis.vm = vm;                   // for debugging
-  term.onData((d) => vm.write(d));
-  term.onResize(({ cols, rows }) => vm.resize(cols, rows));
+  connect(term, (d) => vm.write(d), (cols, rows) => vm.resize(cols, rows));
 
   status("Mounting ROS 2…");
   const setup = [
@@ -113,11 +118,15 @@ if (globalThis.waitingForServiceWorker) {
   async function newShell() {
     const tab = addTab(`Shell ${++shells}`, { closable: true });
     const { term } = tab;
+    // keys typed while the shell starts are sent once it is up
+    const typed = [];
+    let pty;
+    connect(term, (d) => pty ? pty.write(d) : typed.push(d), (cols, rows) => pty?.resize(cols, rows));
     try {
-      const pty = await vm.spawn("bash", [], { cols: term.cols, rows: term.rows });
-      const input = term.onData((d) => pty.write(d));
-      const resize = term.onResize(({ cols, rows }) => pty.resize(cols, rows));
-      tab.onClose = () => { input.dispose(); resize.dispose(); pty.kill("SIGHUP"); };
+      pty = await vm.spawn("bash", [], { cols: term.cols, rows: term.rows });
+      if (!tabs.includes(tab)) { pty.close(); return; }   // closed while starting
+      tab.onClose = () => pty.close();   // term.dispose() in closeTab drops the listeners
+      for (const d of typed.splice(0)) pty.write(d);
       pty.output.pipeTo(new WritableStream({ write: (b) => term.write(b) })).catch(() => {});
       pty.ended.finally(() => closeTab(tab));
     } catch (e) {
@@ -127,12 +136,12 @@ if (globalThis.waitingForServiceWorker) {
   newTabButton.disabled = false;
   newTabButton.addEventListener("click", newShell);
   addEventListener("keydown", (e) => {
-    if (e.altKey && e.code === "KeyT") { e.preventDefault(); newShell(); }
+    if (e.altKey && e.code === "KeyT") { e.preventDefault(); if (!e.repeat) newShell(); }
   }, true);
 
   status(`Ready (${elapsed()}, ${cpus} CPU)`);
   document.title = "ready: " + document.title;
-  consoleTab.term.focus();
+  term.focus();
 } catch (e) {
   status(`Failed: ${e.message ?? e}`);
   console.error(e);

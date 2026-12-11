@@ -29,8 +29,9 @@
   nav #new-tab { background: none; color: #9cdcfe; }
   nav #new-tab:disabled { color: #555; cursor: default; }
   #terms { flex: 1; min-height: 0; position: relative; overflow: hidden; background: #000; }
-  .pane { position: absolute; inset: 0; padding: 4px 8px; overflow: hidden; visibility: hidden; }
-  .pane.active { visibility: visible; }
+  /* display: none, not visibility: hidden, so xterm stops rendering hidden tabs */
+  .pane { position: absolute; inset: 0; padding: 4px 8px; display: none; }
+  .pane.active { display: block; }
 </style>
 </head>
 <body>
