@@ -1,0 +1,22 @@
+# Paths (regular expressions, relative to $PREFIX) left out of ros.erofs: files not needed at run time.
+# build.sh passes each line to mkfs.erofs --exclude-regex. Lines starting with # are comments.
+
+# Headers, conda metadata, documentation, translations, and the terminfo the guest already has
+^(include|conda-meta|share/doc|share/man|share/info|share/locale|share/terminfo|share/aclocal|share/gtk-doc)(/|$)
+# Build and lint tools: CMake, cppcheck, uncrustify, binutils (the image has no compiler to use them with)
+^share/(cmake-[^/]*|Cppcheck)(/|$)
+^bin/(cmake|ctest|cpack|ccmake|cppcheck|cppcheck-htmlreport|uncrustify|aarch64-conda-linux-gnu-.*)$
+# ICU's tools (the libraries stay: libxml2 and sqlite use them)
+^bin/(derb|genbrk|gencfu|gencnval|gendict|genrb|gensprep|icuexportdata|icuinfo|makeconv|pkgdata|uconv|icu-config)$
+# Tcl/Tk and tkinter (there is no display)
+^bin/(tclsh|wish)[0-9.]*$
+^lib/(tcl|tk|itcl|tdbc|thread)[0-9.]*(/|$)
+^lib/lib(tcl|tk)[0-9.]*\.so
+^lib/python3\.14/lib-dynload/_tkinter\.
+^lib/python3\.14/(tkinter|idlelib|turtledemo|test|ensurepip|lib2to3)(/|$)
+# Python's shared library: bin/python3.14 is linked statically and nothing else loads it
+^lib/libpython3[^/]*\.so
+# Python lint and test tools (ament_lint and friends; ament_copyright stays: ros2 pkg create uses it)
+^lib/python3\.14/site-packages/(_pytest|pytest|pluggy|iniconfig|py\.py|flake8[^/]*|pycodestyle\.py|pydocstyle|pyflakes|mccabe\.py|pygments|docutils|snowballstemmer|ament_cppcheck|ament_cpplint|ament_flake8|ament_pep257|ament_uncrustify|ament_xmllint|ament_lint|ament_lint_cmake|cppcheck_htmlreport)(/|$)
+# Static libraries
+\.a$

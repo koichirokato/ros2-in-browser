@@ -23,8 +23,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Install erofs-utils
-        run: sudo apt-get update -q && sudo apt-get install -y -q erofs-utils
+      # Ubuntu's erofs-utils (1.7) cannot set the lzma dictionary size, so build.sh builds 1.8 from source
+      - name: Install the tools to build erofs-utils
+        run: sudo apt-get update -q && sudo apt-get install -y -q autoconf automake libtool pkg-config liblzma-dev uuid-dev
       - name: Build the site
         run: |
           sudo mkdir -p /opt/rosenv /opt/rosenv-host

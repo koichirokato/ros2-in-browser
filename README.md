@@ -12,28 +12,30 @@ To run several nodes in one terminal, tmux is in the image too: here `tmux`, `Ct
 
 ![A talker and a listener side by side in tmux](docs/tmux.gif)
 
+Known limitations: [docs/limitations.md](docs/limitations.md).
+
 ## How it works
 
 | File | What it is |
 | --- | --- |
 | `debian.erofs` | unkernel's Debian 13 image (78 MB), downloaded from unkernel's GitHub release |
-| `ros.erofs.000` to `003` | RoboStack's ROS 2 Jazzy (`/opt/rosenv`) as lz4hc-compressed erofs (239 MB), split into 64 MiB parts |
-| `sw.js` | Service worker: serves the parts as one file (Range requests included) and adds COOP / COEP headers |
+| `ros.erofs` | RoboStack's ROS 2 Jazzy (`/opt/rosenv`) as lzma-compressed erofs (96 MB), without the files not needed at run time |
+| `sw.js` | Service worker: adds COOP / COEP headers |
 | `main.js` | Boots the kernel in a worker, attaches `ros.erofs` as `/dev/wdb` and mounts it at `/opt/rosenv`; each new tab is a shell on its own pty (`vm.spawn`) |
 
 - The disks are read lazily with HTTP Range requests: only what is used is downloaded. The page is ready in about 1.5 s.
 - GitHub Pages cannot set response headers. The service worker adds COOP / COEP, so the page is cross-origin isolated and runs on several CPUs (2 by default). On the first visit the page registers the service worker and reloads once.
-- GitHub Pages limits files to 100 MB, so `ros.erofs` is split into parts.
+- GitHub Pages limits files to 100 MB. `ros.erofs` fits in one file: build and lint tools (CMake, cppcheck, flake8, pytest, …), Tcl/Tk, static libraries and the like are left out ([`scripts/ros-exclude.txt`](scripts/ros-exclude.txt)), and it is compressed with lzma.
 
 ## Measurements (Chromium, local server, 2 CPUs)
 
 | Action | Time | Downloaded |
 | --- | --- | --- |
 | Open the page until ready | 1.5 s | - |
-| `ros2 run demo_nodes_cpp talker` until the first message (1st run) | 13.6 s | 92 MB |
-| The same (2nd run) | 8.7 s | 0 |
-| `ros2 run demo_nodes_py talker` until the first message (1st run) | 16.8 s | 22 MB |
-| Python listener in a new tab hears the C++ talker on the console | 10.0 s | - |
+| `ros2 run demo_nodes_cpp talker` until the first message (1st run) | 16.1 s | 73 MB |
+| The same (2nd run) | 5.1 s | 0 |
+| `ros2 run demo_nodes_py talker` until the first message (1st run) | 9.9 s | 8 MB |
+| Python listener in a new tab hears the C++ talker on the console | 8.4 s | - |
 
 Served over the network, the first run also waits for the downloads.
 
@@ -41,11 +43,11 @@ Served over the network, the first run also waits for the downloads.
 
 - **Ship Python bytecode.** The image is read-only, so without `.pyc` files every import compiles again. The `.pyc` files conda installs are validated by timestamp, and the image sets every timestamp to 0 (`-T0`), so they were never used. `build.sh` rewrites all of them as `unchecked-hash` with the host's Python 3.14 (`compileall -f --invalidation-mode unchecked-hash`). This took the first `ros2 run` from 41 s to 13 s, and `ros2 pkg list` from 11.4 s to 4.0 s.
 - **Read 1 MiB per request** (`chunkSize`).
-- **Compress with lz4hc.** lzma makes the image 154 MB, but unkernel's kernel cannot mount it (`Cannot allocate memory`).
+- **Compress with lzma, with a small dictionary.** With the default dictionary (up to 8 MiB) unkernel's kernel cannot mount the image (`Cannot allocate memory`: it cannot allocate the dictionary in one piece). A 256 KiB dictionary (`-zlzma,level=109,dictsize=262144 -C262144`) mounts. Compared with lz4hc (239 MB), the image is 96 MB, so less is downloaded; the first C++ talker is 2 to 3 s slower (decompression), while the second one (8.7 s → 5.1 s) and the first Python talker (16.8 s → 9.9 s) are faster.
 
 ## Build and test
 
-Requires Node.js, Python 3 and `mkfs.erofs` (erofs-utils).
+Requires Node.js, Python 3 and `mkfs.erofs` 1.8 or later (erofs-utils), for lzma's `dictsize`. Without it (Ubuntu 24.04 ships 1.7), `build.sh` builds erofs-utils 1.8 from source, which needs git, autoconf, automake, libtool, pkg-config, liblzma-dev and uuid-dev.
 
 ```sh
 ./build.sh                 # build into dist/ (about 3 minutes the first time)
@@ -72,5 +74,5 @@ The code in this repository is under the MIT License ([LICENSE](LICENSE)). The p
 | --- | --- | --- |
 | unkernel SDK and kernel (`vendor/unkernel/`) | MIT (SDK), GPL-2.0-only (Linux kernel) | <https://github.com/pithings/unkernel> (the version in `package.json`) |
 | Debian 13 image (`debian.erofs`) | Each package's license (DFSG-compatible) | <https://github.com/pithings/unkernel/releases>, <https://sources.debian.org/> |
-| ROS 2 Jazzy and its dependencies (`ros.erofs.*`, RoboStack / conda-forge) | Each package's license (mostly Apache-2.0 and BSD) | <https://robostack.github.io/>, <https://conda-forge.org/> |
+| ROS 2 Jazzy and its dependencies (`ros.erofs`, RoboStack / conda-forge) | Each package's license (mostly Apache-2.0 and BSD) | <https://robostack.github.io/>, <https://conda-forge.org/> |
 | xterm.js (`vendor/xterm/`) | MIT | <https://github.com/xtermjs/xterm.js> |
