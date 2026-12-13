@@ -25,7 +25,7 @@ The browser asks for the camera only when a program starts streaming from `/dev/
 
 `show_image [TOPIC]` (default `/image_raw`) shows any `sensor_msgs/Image` topic in rgb8, bgr8, rgba8, bgra8, mono8 or yuv422_yuy2. It subscribes with rclpy and sends the frames to the page over vsock, which draws them on a canvas; × on the panel stops it. Here with Chromium's fake camera:
 
-![/image_raw from the camera, shown on the page](docs/camera-view.png)
+![v4l2_camera on the console, show_image in a new tab](docs/camera.gif)
 
 Known limitations: [docs/limitations.md](docs/limitations.md).
 
