@@ -73,6 +73,17 @@ await p.waitForTimeout(15000);
 const rates = await p.evaluate(() => document.querySelector(".pane.active .xterm-rows").innerText.match(/average rate: [0-9.]+/g));
 console.log(`Camera: 640x480 /image_raw, ${rates.at(-1)} Hz`);
 await p.keyboard.press("Control+C");
+// show_image: the frames drawn in a panel on the page
+await run("clear", /~/);
+const tview = Date.now();
+await p.keyboard.type("show_image\n");
+await p.waitForFunction(() => / fps/.test(document.querySelector(".view .info")?.textContent ?? ""), null, { timeout: 300000 });
+console.log(`show_image: first frame drawn after ${((Date.now() - tview) / 1000).toFixed(1)}s`);
+await p.waitForTimeout(10000);
+console.log(`show_image: ${await p.textContent(".view .info")}`);
+await p.screenshot({ path: "out/camera-view.png" });
+await p.click(".view button");   // closing the panel ends show_image
+await waitFor(/~ ⇒ $/m, 0, 30000).catch(() => {});
 console.log(`erofs bytes fetched: ${(bytes / 1048576).toFixed(1)} MiB`);
 await b.close();
 process.exit(0);

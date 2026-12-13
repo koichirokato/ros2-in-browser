@@ -4,6 +4,7 @@
 // fetched, with HTTP Range requests.
 // The first tab is the guest's console; each new tab is a shell on its own pty (vm.spawn).
 import { createKernel, createCamera } from "./vendor/unkernel/web.mjs";
+import { serveImages } from "./viewer.js";
 
 const status = (s) => { document.getElementById("status").textContent = s; console.log("[page]", s); };
 const t0 = performance.now();
@@ -125,6 +126,10 @@ if (globalThis.waitingForServiceWorker) {
   ].join(" && ");
   const r = await vm.exec("sh", ["-c", setup], { user: "root" });
   if (r.exitCode !== 0) throw new Error(`mounting ROS 2 failed (${r.exitCode}): ${r.stderr}`);
+  // show_image TOPIC shows an image topic in a panel on the page (viewer.js)
+  const showImage = await fetch("guest/show_image").then((r) => r.text());
+  await vm.exec("sh", ["-c", "cat > /usr/local/bin/show_image && chmod 755 /usr/local/bin/show_image"], { user: "root", input: showImage });
+  serveImages(vm, document.getElementById("views"));
   // and so does the shell that is already running
   vm.write(". /etc/profile.d/ros.sh; clear; echo \"ROS_DISTRO=$ROS_DISTRO\"\n");
 

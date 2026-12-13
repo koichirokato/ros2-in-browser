@@ -24,8 +24,9 @@ cd "$HERE"
 [ -d node_modules/unkernel ] || npm i --no-audit --no-fund
 VERSION=$(node -p 'require("unkernel/package.json").version')
 
-mkdir -p "$DIST/vendor/unkernel" "$DIST/vendor/xterm"
-cp index.html main.js sw.js "$DIST/"
+mkdir -p "$DIST/vendor/unkernel" "$DIST/vendor/xterm" "$DIST/guest"
+cp index.html main.js viewer.js sw.js "$DIST/"
+cp guest/show_image "$DIST/guest/"
 # The SDK's browser files (cli and node are not needed)
 cp -r node_modules/unkernel/dist/. "$DIST/vendor/unkernel/"
 rm -f "$DIST"/vendor/unkernel/{cli,node}.* "$DIST"/vendor/unkernel/*.d.mts "$DIST"/vendor/unkernel/_chunks/*.d.mts

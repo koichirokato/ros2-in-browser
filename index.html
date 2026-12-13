@@ -32,16 +32,25 @@
   /* display: none, not visibility: hidden, so xterm stops rendering hidden tabs */
   .pane { position: absolute; inset: 0; padding: 4px 8px; display: none; }
   .pane.active { display: block; }
+  /* Image panels (viewer.js), over the terminals' top right */
+  #views { position: absolute; top: 8px; right: 8px; display: flex; flex-direction: column; gap: 8px; z-index: 10; max-height: calc(100% - 16px); overflow: auto; }
+  .view { background: #252526; border: 1px solid #444; border-radius: 6px; width: min(480px, 45vw); }
+  .view .bar { display: flex; gap: 8px; align-items: center; padding: 3px 4px 3px 8px; font-size: 12px; }
+  .view .title { color: #fff; }
+  .view .info { color: #888; flex: 1; }
+  .view button { font: inherit; background: none; border: 0; color: #888; cursor: pointer; }
+  .view button:hover { color: #f48771; }
+  .view canvas { display: block; width: 100%; background: #000; }
 </style>
 </head>
 <body>
 <header>
   <h1>ROS 2 Jazzy in the browser</h1>
   <span id="status">Starting…</span>
-  <span>Try: <code>ros2 run demo_nodes_cpp talker</code> here and <code>ros2 run demo_nodes_py listener</code> in a new tab, or <code>ros2 run v4l2_camera v4l2_camera_node</code> for your camera</span>
+  <span>Try: <code>ros2 run demo_nodes_cpp talker</code> here and <code>ros2 run demo_nodes_py listener</code> in a new tab, or <code>ros2 run v4l2_camera v4l2_camera_node</code> for your camera and <code>show_image</code> to see it</span>
 </header>
 <nav id="tabs"><button id="new-tab" title="New tab (Alt+T)" disabled>+ New tab</button></nav>
-<div id="terms"></div>
+<div id="terms"><div id="views"></div></div>
 <script src="vendor/xterm/xterm.js"></script>
 <script src="vendor/xterm/addon-fit.js"></script>
 <script type="module" src="main.js"></script>

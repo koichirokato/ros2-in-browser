@@ -18,10 +18,14 @@ The browser's camera is the guest's `/dev/video0` (V4L2, up to 1280x720 at 30 fr
 
 ```sh
 ros2 run v4l2_camera v4l2_camera_node    # 640x480 by default; the browser asks for the camera here
-ros2 topic hz /image_raw                 # in a new tab
+show_image                               # in a new tab: show /image_raw in a panel on the page
 ```
 
 The browser asks for the camera only when a program starts streaming from `/dev/video0`, and lets it go when it stops.
+
+`show_image [TOPIC]` (default `/image_raw`) shows any `sensor_msgs/Image` topic in rgb8, bgr8, rgba8, bgra8, mono8 or yuv422_yuy2. It subscribes with rclpy and sends the frames to the page over vsock, which draws them on a canvas; × on the panel stops it. Here with Chromium's fake camera:
+
+![/image_raw from the camera, shown on the page](docs/camera-view.png)
 
 Known limitations: [docs/limitations.md](docs/limitations.md).
 
@@ -33,6 +37,7 @@ Known limitations: [docs/limitations.md](docs/limitations.md).
 | `ros.erofs` | RoboStack's ROS 2 Jazzy (`/opt/rosenv`) as lzma-compressed erofs (97 MB), without the files not needed at run time |
 | `ros-extra.erofs` | The extra packages (v4l2_camera and the parts of OpenCV it links), 23 MB, joined over `ros.erofs` with overlayfs |
 | `sw.js` | Service worker: adds COOP / COEP headers |
+| `viewer.js`, `guest/show_image` | The image panels: `show_image` sends an image topic's frames over vsock (port 5100) and `viewer.js` draws them |
 | `main.js` | Boots the kernel in a worker with the browser's camera (`createCamera()`), attaches `ros.erofs` and `ros-extra.erofs` as `/dev/wdb` and `/dev/wdc` and mounts them at `/opt/rosenv`; each new tab is a shell on its own pty (`vm.spawn`) |
 
 - The disks are read lazily with HTTP Range requests: only what is used is downloaded. The page is ready in about 1.5 s.
@@ -51,6 +56,7 @@ Known limitations: [docs/limitations.md](docs/limitations.md).
 | Python listener in a new tab hears the C++ talker on the console | 8.4 s | - |
 | `v4l2_camera_node` until `ros2 topic hz /image_raw` in a new tab shows a rate (Chromium's fake camera) | 19.8 s | - |
 | `/image_raw` (640x480, rgb8) | 28 to 29 Hz | - |
+| `show_image` until the first frame is drawn, and the rate drawn | 12.1 s, 28 to 30 fps | - |
 
 Served over the network, the first run also waits for the downloads.
 
