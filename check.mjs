@@ -60,6 +60,8 @@ await p.waitForFunction(() => document.querySelectorAll(".pane").length === 1, n
 console.log("Tabs: exit closed the tab");
 // Camera: v4l2_camera publishes the browser's camera (/dev/video0) on /image_raw; measure the rate in a new tab
 await p.click(".pane.active");
+await p.keyboard.press("Control+C");   // the talker still runs on the console
+await p.waitForTimeout(2000);
 await run("clear", /~/);
 await p.keyboard.type("ros2 run v4l2_camera v4l2_camera_node\n");
 const tcam = Date.now();
