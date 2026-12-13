@@ -2,7 +2,7 @@
 // ros.erofs is RoboStack's ROS 2 Jazzy (linux-aarch64) packed as erofs; only the parts
 // that are used are fetched, with HTTP Range requests.
 // The first tab is the guest's console; each new tab is a shell on its own pty (vm.spawn).
-import { createKernel } from "./vendor/unkernel/web.mjs";
+import { createKernel, createCamera } from "./vendor/unkernel/web.mjs";
 
 const status = (s) => { document.getElementById("status").textContent = s; console.log("[page]", s); };
 const t0 = performance.now();
@@ -96,6 +96,8 @@ if (globalThis.waitingForServiceWorker) {
     worker: isolated,
     consoleSize: { cols: term.cols, rows: term.rows },
     onOutput: (b) => term.write(b),
+    // The browser's camera as /dev/video0 (V4L2); it is asked for only when a guest program starts streaming
+    camera: createCamera(),
   });
   globalThis.vm = vm;                   // for debugging
   connect(term, (d) => vm.write(d), (cols, rows) => vm.resize(cols, rows));
