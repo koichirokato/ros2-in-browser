@@ -50,15 +50,15 @@ Known limitations: [docs/limitations.md](docs/limitations.md).
 | Action | Time | Downloaded |
 | --- | --- | --- |
 | Open the page until ready | 1.5 s | - |
-| `ros2 run demo_nodes_cpp talker` until the first message (1st run) | 16.1 s | 73 MB |
-| The same (2nd run) | 5.1 s | 0 |
-| `ros2 run demo_nodes_py talker` until the first message (1st run) | 9.9 s | 8 MB |
-| Python listener in a new tab hears the C++ talker on the console | 8.4 s | - |
-| `v4l2_camera_node` until `ros2 topic hz /image_raw` in a new tab shows a rate (Chromium's fake camera) | 19.8 s | - |
+| `ros2 run demo_nodes_cpp talker` until the first message (1st run) | 8.0 s | 32 MB |
+| The same (2nd run) | 4.5 s | 0 |
+| `ros2 run demo_nodes_py talker` until the first message (1st run) | 9.4 s | 8 MB |
+| Python listener in a new tab hears the C++ talker on the console | 8.3 s | - |
+| `v4l2_camera_node` until `ros2 topic hz /image_raw` in a new tab shows a rate (Chromium's fake camera) | 15.7 s | - |
 | `/image_raw` (640x480, rgb8) | 28 to 29 Hz | - |
-| `show_image` until the first frame is drawn, and the rate drawn | 12.1 s, 28 to 30 fps | - |
+| `show_image` until the first frame is drawn, and the rate drawn | 5.6 s, 28 to 30 fps | - |
 
-Served over the network, the first run also waits for the downloads.
+Served over the network, the first run also waits for the downloads. The runs start once the console has sourced the ROS 2 environment, which itself reads about 40 MB after the page is ready.
 
 ## What made it fast
 

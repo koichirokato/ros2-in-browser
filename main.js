@@ -120,8 +120,14 @@ if (globalThis.waitingForServiceWorker) {
   ];
   const setup = [
     ...mount,
+    // conda's ncurses (clear, tput, …) reads the guest's terminfo, as the image leaves out its own
+    // (ros-exclude.txt); it names directories by the first letter in hex (78/xterm), Debian by the letter (x/xterm)
+    "for src in /etc/terminfo /lib/terminfo /usr/share/terminfo; do dst=/usr/local/share/terminfo-hex$src; mkdir -p $dst;" +
+      " for d in $src/?; do [ ! -d \"$d\" ] || ln -sfn \"$d\" $dst/$(printf %x \"'${d##*/}\"); done; done",
     // new shells source the ROS 2 environment
-    "printf '%s\\n' 'export PATH=/opt/rosenv/bin:$PATH ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST' '. /opt/rosenv/setup.bash' > /etc/profile.d/ros.sh",
+    "printf '%s\\n' 'export PATH=/opt/rosenv/bin:$PATH ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST'" +
+      " 'export TERMINFO_DIRS=/usr/local/share/terminfo-hex/etc/terminfo:/usr/local/share/terminfo-hex/lib/terminfo:/usr/local/share/terminfo-hex/usr/share/terminfo'" +
+      " '. /opt/rosenv/setup.bash' > /etc/profile.d/ros.sh",
     "echo '. /etc/profile.d/ros.sh' >> /etc/bash.bashrc",
   ].join(" && ");
   const r = await vm.exec("sh", ["-c", setup], { user: "root" });
