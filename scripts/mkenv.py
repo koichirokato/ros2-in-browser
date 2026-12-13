@@ -6,6 +6,7 @@ Post-link scripts are not run, since they cannot run on the host.
 
 Usage: python mkenv.py PREFIX SPEC [SPEC ...]
 PREFIX must be the path the guest mounts it at (conda embeds the prefix in files).
+With PREFIX "-" it only solves, and prints the names of the packages, one per line.
 With PLATFORM=linux-64 in the environment it makes an x86-64 environment for the host.
 """
 
@@ -48,6 +49,9 @@ async def main(prefix: str, specs: list[str]) -> None:
         virtual_packages=vps,
         timestamp_policy="allow-missing",
     )
+    if prefix == "-":
+        print("\n".join(sorted(r.name.normalized for r in records)))
+        return
     print(f"solved {len(records)} packages in {time.time() - t:.0f}s", flush=True)
     await install(
         records,

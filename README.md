@@ -12,6 +12,17 @@ To run several nodes in one terminal, tmux is in the image too: here `tmux`, `Ct
 
 ![A talker and a listener side by side in tmux](docs/tmux.gif)
 
+### Camera
+
+The browser's camera is the guest's `/dev/video0` (V4L2, up to 1280x720 at 30 frames a second), so [v4l2_camera](https://github.com/tier4/ros2_v4l2_camera) publishes it on `/image_raw`:
+
+```sh
+ros2 run v4l2_camera v4l2_camera_node    # 640x480 by default; the browser asks for the camera here
+ros2 topic hz /image_raw                 # in a new tab
+```
+
+The browser asks for the camera only when a program starts streaming from `/dev/video0`, and lets it go when it stops.
+
 Known limitations: [docs/limitations.md](docs/limitations.md).
 
 ## How it works
@@ -19,13 +30,15 @@ Known limitations: [docs/limitations.md](docs/limitations.md).
 | File | What it is |
 | --- | --- |
 | `debian.erofs` | unkernel's Debian 13 image (78 MB), downloaded from unkernel's GitHub release |
-| `ros.erofs` | RoboStack's ROS 2 Jazzy (`/opt/rosenv`) as lzma-compressed erofs (96 MB), without the files not needed at run time |
+| `ros.erofs` | RoboStack's ROS 2 Jazzy (`/opt/rosenv`) as lzma-compressed erofs (97 MB), without the files not needed at run time |
+| `ros-extra.erofs` | The extra packages (v4l2_camera and the parts of OpenCV it links), 23 MB, joined over `ros.erofs` with overlayfs |
 | `sw.js` | Service worker: adds COOP / COEP headers |
-| `main.js` | Boots the kernel in a worker, attaches `ros.erofs` as `/dev/wdb` and mounts it at `/opt/rosenv`; each new tab is a shell on its own pty (`vm.spawn`) |
+| `main.js` | Boots the kernel in a worker with the browser's camera (`createCamera()`), attaches `ros.erofs` and `ros-extra.erofs` as `/dev/wdb` and `/dev/wdc` and mounts them at `/opt/rosenv`; each new tab is a shell on its own pty (`vm.spawn`) |
 
 - The disks are read lazily with HTTP Range requests: only what is used is downloaded. The page is ready in about 1.5 s.
 - GitHub Pages cannot set response headers. The service worker adds COOP / COEP, so the page is cross-origin isolated and runs on several CPUs (2 by default). On the first visit the page registers the service worker and reloads once.
 - GitHub Pages limits files to 100 MB. `ros.erofs` fits in one file: build and lint tools (CMake, cppcheck, flake8, pytest, …), Tcl/Tk, static libraries and the like are left out ([`scripts/ros-exclude.txt`](scripts/ros-exclude.txt)), and it is compressed with lzma.
+- Extra packages (`EXTRA_SPECS` in `build.sh`) go into `ros-extra.erofs`. v4l2_camera pulls in OpenCV, and OpenCV pulls in Qt, OpenVINO, ffmpeg and more (about 1 GB), while the node links only a few libraries: [`scripts/prune.py`](scripts/prune.py) keeps, of the non-ROS packages the extra ones pull in, only the shared libraries that ROS 2 links, and [`scripts/split.py`](scripts/split.py) splits the environment into the two images.
 
 ## Measurements (Chromium, local server, 2 CPUs)
 
@@ -36,6 +49,8 @@ Known limitations: [docs/limitations.md](docs/limitations.md).
 | The same (2nd run) | 5.1 s | 0 |
 | `ros2 run demo_nodes_py talker` until the first message (1st run) | 9.9 s | 8 MB |
 | Python listener in a new tab hears the C++ talker on the console | 8.4 s | - |
+| `v4l2_camera_node` until `ros2 topic hz /image_raw` in a new tab shows a rate (Chromium's fake camera) | 19.8 s | - |
+| `/image_raw` (640x480, rgb8) | 28 to 29 Hz | - |
 
 Served over the network, the first run also waits for the downloads.
 
@@ -47,7 +62,7 @@ Served over the network, the first run also waits for the downloads.
 
 ## Build and test
 
-Requires Node.js, Python 3 and `mkfs.erofs` 1.8 or later (erofs-utils), for lzma's `dictsize`. Without it (Ubuntu 24.04 ships 1.7), `build.sh` builds erofs-utils 1.8 from source, which needs git, autoconf, automake, libtool, pkg-config, liblzma-dev and uuid-dev.
+Requires Node.js, Python 3, readelf (binutils) and `mkfs.erofs` 1.8 or later (erofs-utils), for lzma's `dictsize`. Without it (Ubuntu 24.04 ships 1.7), `build.sh` builds erofs-utils 1.8 from source, which needs git, autoconf, automake, libtool, pkg-config, liblzma-dev and uuid-dev.
 
 ```sh
 ./build.sh                 # build into dist/ (about 3 minutes the first time)

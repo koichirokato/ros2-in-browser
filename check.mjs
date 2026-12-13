@@ -10,8 +10,11 @@ const srv = spawn(process.execPath, ["serve.mjs", "8099", ...(isolate ? ["--isol
 await new Promise((r) => setTimeout(r, 500));
 process.on("exit", () => srv.kill());   // also when a step throws
 mkdirSync("out", { recursive: true });
-const b = await chromium.launch();
-const p = await b.newPage({ viewport: { width: 1100, height: 700 } });
+// A fake camera (a test pattern), allowed without asking
+const b = await chromium.launch({ args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
+const ctx = await b.newContext({ viewport: { width: 1100, height: 700 } });
+await ctx.grantPermissions(["camera"], { origin: "http://127.0.0.1:8099" });
+const p = await ctx.newPage();
 let bytes = 0;
 p.on("response", async (r) => { if (/\.erofs$/.test(r.url())) bytes += Number((await r.allHeaders())["content-length"] ?? 0); });
 p.on("console", (m) => /\[page\]|error/i.test(m.text()) && console.log("console:", m.text().slice(0, 200)));
@@ -55,6 +58,19 @@ await p.keyboard.press("Control+C");
 await p.keyboard.type("exit\n");
 await p.waitForFunction(() => document.querySelectorAll(".pane").length === 1, null, { timeout: 30000 });
 console.log("Tabs: exit closed the tab");
+// Camera: v4l2_camera publishes the browser's camera (/dev/video0) on /image_raw; measure the rate in a new tab
+await p.click(".pane.active");
+await run("clear", /~/);
+await p.keyboard.type("ros2 run v4l2_camera v4l2_camera_node\n");
+const tcam = Date.now();
+await p.click("#new-tab");
+await run("echo @@$((6*7))", /@@42/);
+await run("ros2 topic hz /image_raw", /average rate/, 300000);
+console.log(`Camera: first ros2 topic hz output ${((Date.now() - tcam) / 1000).toFixed(1)}s after starting the node`);
+await p.waitForTimeout(15000);
+const rates = await p.evaluate(() => document.querySelector(".pane.active .xterm-rows").innerText.match(/average rate: [0-9.]+/g));
+console.log(`Camera: 640x480 /image_raw, ${rates.at(-1)} Hz`);
+await p.keyboard.press("Control+C");
 console.log(`erofs bytes fetched: ${(bytes / 1048576).toFixed(1)} MiB`);
 await b.close();
 process.exit(0);

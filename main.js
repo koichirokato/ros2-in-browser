@@ -1,6 +1,7 @@
-// Boot unkernel's Debian and mount the ROS 2 environment (ros.erofs) at /opt/rosenv.
-// ros.erofs is RoboStack's ROS 2 Jazzy (linux-aarch64) packed as erofs; only the parts
-// that are used are fetched, with HTTP Range requests.
+// Boot unkernel's Debian and mount the ROS 2 environment at /opt/rosenv.
+// ros.erofs is RoboStack's ROS 2 Jazzy (linux-aarch64) packed as erofs, and ros-extra.erofs the
+// extra packages (v4l2_camera), joined over it with overlayfs; only the parts that are used are
+// fetched, with HTTP Range requests.
 // The first tab is the guest's console; each new tab is a shell on its own pty (vm.spawn).
 import { createKernel, createCamera } from "./vendor/unkernel/web.mjs";
 
@@ -86,11 +87,14 @@ if (globalThis.waitingForServiceWorker) {
   // ignoreValidator: GitHub Pages edges disagree on ETags, so check the size only.
   // chunkSize: bytes per Range request; small chunks make the first run wait on many round trips.
   const http = (name) => ({ kind: "http", url: new URL(name, location.href).href, readOnly: true, ignoreValidator: true, chunkSize: 1 << 20 });
+  // ros-extra.erofs is left out of builds without extra packages
+  const extra = await fetch("ros-extra.erofs", { method: "HEAD" }).then((r) => r.ok, () => false);
   status(`Booting Debian (${cpus} CPU)…`);
   const term = consoleTab.term;
   const vm = await createKernel({
     distro: http("debian.erofs"),
-    disks: [http("ros.erofs")],         // /dev/wdb (/dev/wda is the Debian image)
+    // /dev/wdb and /dev/wdc (/dev/wda is the Debian image)
+    disks: extra ? [http("ros.erofs"), http("ros-extra.erofs")] : [http("ros.erofs")],
     memoryMiB: 2048,
     cpus,
     worker: isolated,
@@ -103,9 +107,18 @@ if (globalThis.waitingForServiceWorker) {
   connect(term, (d) => vm.write(d), (cols, rows) => vm.resize(cols, rows));
 
   status("Mounting ROS 2…");
-  const setup = [
+  const mount = extra ? [
+    "mkdir -p /run/ros/base /run/ros/extra /opt/rosenv",
+    "mount -t erofs -o ro /dev/wdb /run/ros/base",
+    "mount -t erofs -o ro /dev/wdc /run/ros/extra",
+    // read-only overlay: the extra packages over the base ones
+    "mount -t overlay overlay -o lowerdir=/run/ros/extra:/run/ros/base /opt/rosenv",
+  ] : [
     "mkdir -p /opt/rosenv",
     "mount -t erofs -o ro /dev/wdb /opt/rosenv",
+  ];
+  const setup = [
+    ...mount,
     // new shells source the ROS 2 environment
     "printf '%s\\n' 'export PATH=/opt/rosenv/bin:$PATH ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST' '. /opt/rosenv/setup.bash' > /etc/profile.d/ros.sh",
     "echo '. /etc/profile.d/ros.sh' >> /etc/bash.bashrc",
