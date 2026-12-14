@@ -96,7 +96,7 @@ await p.keyboard.press("Control+C");
 await p.keyboard.type("kill %1\n");
 // The camera add-on: v4l2_camera publishes the browser's camera (/dev/video0) on /image_raw
 const t6 = Date.now();
-await p.goto("http://127.0.0.1:8099/?addons=camera");
+await p.goto("http://127.0.0.1:8099/?addons=camera,teleop");   // (teleop for the Gamepad panel, below)
 await ready();
 const st6 = await p.textContent("#status");
 console.log(`Add-on camera: ${st6} after ${((Date.now() - t6) / 1000).toFixed(1)}s`);
@@ -145,19 +145,23 @@ console.log("Bridge: a message published from the page came back");
 await p.click("#open-topics");   // closes it
 await p.click(".pane.active");
 await p.keyboard.press("Control+C");
-// The Gamepad panel: its left stick pushed up is /cmd_vel forward at 0.5 m/s
+// The Gamepad panel: its left stick pushed up is /joy's axis 1 at 1, and teleop_twist_joy (the teleop
+// add-on) turns that into /cmd_vel forward while A is held
 await clear();
-await p.keyboard.type("ros2 topic echo /cmd_vel geometry_msgs/msg/Twist\n");
+await p.keyboard.type("ros2 run teleop_twist_joy teleop_node --ros-args -p enable_button:=0 -p axis_linear.x:=1 -p axis_angular.yaw:=0 > /dev/null 2>&1 & ros2 topic echo /cmd_vel geometry_msgs/msg/Twist --field linear.x\n");
 await p.click("#open-gamepad");
 const well = await p.locator(".pad .stick[data-s='0'] .well").boundingBox();
 await p.mouse.move(well.x + well.width / 2, well.y + well.height / 2);
 await p.mouse.down();
 await p.mouse.move(well.x + well.width / 2, well.y - 20, { steps: 5 });
-await waitFor(/x: 0\.5/, 0, 60000);
+await p.keyboard.down("Space");   // A, held: the panel has the focus
+await waitFor(/^0\.5$/m, 0, 120000);
+await p.keyboard.up("Space");
 await p.mouse.up();
-console.log("Gamepad: the left stick up published /cmd_vel forward");
+console.log("Gamepad: the left stick up with A held drove teleop_twist_joy's /cmd_vel forward");
 await p.click("#open-gamepad");
 await p.click(".pane.active");
 await p.keyboard.press("Control+C");
+await p.keyboard.type("kill %1\n");
 await b.close();
 process.exit(0);

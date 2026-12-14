@@ -11,3 +11,6 @@ tf ros-jazzy-tf2-ros ros-jazzy-robot-state-publisher
 # v4l2_camera: publishes the browser's camera (/dev/video0) on /image_raw. Of OpenCV only the
 # libraries it links are kept (scripts/split.py), so Python's cv2 (and cv_bridge in Python) is not in it
 camera ros-jazzy-v4l2-camera
+
+# teleop_twist_joy: turns /joy (the Gamepad panel's) into /cmd_vel
+teleop ros-jazzy-teleop-twist-joy
