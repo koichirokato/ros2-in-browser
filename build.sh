@@ -3,7 +3,8 @@
 #   - copy the unkernel SDK and xterm.js from node_modules
 #   - download the Debian image (debian.erofs) from unkernel's GitHub release
 #   - install RoboStack's ROS 2 Jazzy (linux-aarch64) into $PREFIX and pack it as erofs (ros.erofs),
-#     small enough for GitHub Pages' 100 MB file limit
+#     small enough for GitHub Pages' 100 MB file limit, with the files `ros2 run` reads first
+#   - name the images by their content (ros.<hash>.erofs), so browsers can keep them for good
 # Requires: Node.js, Python 3, and mkfs.erofs 1.8 or later (erofs-utils); without it, erofs-utils is
 # built from source, which needs git, autoconf, automake, libtool, pkg-config, liblzma-dev and uuid-dev
 set -euo pipefail
@@ -29,8 +30,11 @@ cp node_modules/@xterm/xterm/lib/xterm.js node_modules/@xterm/xterm/css/xterm.cs
    node_modules/@xterm/addon-fit/lib/addon-fit.js "$DIST/vendor/xterm/"
 
 # The Debian image
-if [ ! -f "$DIST/debian.erofs" ]; then
-  curl -fL -o "$DIST/debian.erofs" "https://github.com/pithings/unkernel/releases/download/v$VERSION/debian.erofs"
+DEB_IMG=$WORK/debian-$VERSION.erofs
+if [ ! -f "$DEB_IMG" ]; then
+  mkdir -p "$WORK"
+  curl -fL -o "$DEB_IMG.tmp" "https://github.com/pithings/unkernel/releases/download/v$VERSION/debian.erofs"
+  mv "$DEB_IMG.tmp" "$DEB_IMG"
 fi
 
 # The ROS 2 image. conda embeds its prefix in files, so the guest mounts it at the same $PREFIX
@@ -49,9 +53,9 @@ if [ ! -f "$ROS_IMG" ]; then
   [ -x "$HOST_PREFIX/bin/python3" ] || PLATFORM=linux-64 "$WORK/venv/bin/python" "$HERE/scripts/mkenv.py" "$HOST_PREFIX" python=3.14
   HOSTPY=$HOST_PREFIX/bin/python3
   "$HOSTPY" -m compileall -q -f -j0 --invalidation-mode unchecked-hash "$PREFIX/lib/python3.14" >/dev/null || true
-  MKFS=mkfs.erofs
+  MKFS=mkfs.erofs DUMP=dump.erofs
   if ! mkfs.erofs --help 2>&1 | grep -q dictsize; then
-    MKFS=$WORK/erofs-utils/mkfs/mkfs.erofs
+    MKFS=$WORK/erofs-utils/mkfs/mkfs.erofs DUMP=$WORK/erofs-utils/dump/dump.erofs
     if [ ! -x "$MKFS" ]; then
       rm -rf "$WORK/erofs-utils"
       git clone -q --depth 1 -b v1.8.10 https://git.kernel.org/pub/scm/linux/kernel/git/xiang/erofs-utils.git "$WORK/erofs-utils"
@@ -62,9 +66,29 @@ if [ ! -f "$ROS_IMG" ]; then
   # Leave out files that are not needed at run time (scripts/ros-exclude.txt)
   EXCLUDE=()
   while read -r re; do EXCLUDE+=(--exclude-regex="$re"); done < <(grep -v -e '^#' -e '^$' "$HERE/scripts/ros-exclude.txt")
-  "$MKFS" --quiet --all-root -z"$COMPRESS" -C"$PCLUSTER" -Efragments,dedupe -L rosenv -T0 "${EXCLUDE[@]}" "$ROS_IMG" "$PREFIX"
+  # Put the files `ros2 run` reads (scripts/ros-hot.txt) first: mkfs.erofs writes a file's data where
+  # it first meets the file, and .hot/ (hard links to them) sorts before every other directory.
+  # With all-fragments all file data is one compressed stream in that order, so the hot files are
+  # one range near the start of the image, which the page fetches in the background (prefetch-header.py).
+  HOT=$PREFIX/.hot
+  rm -rf "$HOT"
+  mkdir "$HOT"
+  trap 'rm -rf "$HOT"' EXIT
+  n=0
+  while read -r f; do
+    if [ -f "$PREFIX/$f" ] && [ ! -L "$PREFIX/$f" ]; then n=$((n + 1)); ln "$PREFIX/$f" "$HOT/$(printf %05d $n)"; fi
+  done < <(grep -v -e '^#' -e '^$' "$HERE/scripts/ros-hot.txt")
+  "$MKFS" --quiet --all-root -z"$COMPRESS" -C"$PCLUSTER" -Eall-fragments,dedupe -L rosenv -T0 "${EXCLUDE[@]}" "$ROS_IMG.tmp" "$PREFIX"
+  python3 "$HERE/scripts/prefetch-header.py" "$ROS_IMG.tmp" "$PREFIX" "$HOT" "$DUMP"
+  rm -rf "$HOT"
+  mv "$ROS_IMG.tmp" "$ROS_IMG"
 fi
-rm -f "$DIST"/ros.erofs.[0-9]* "$DIST/parts.json"   # left by older builds, which split the image
-cp "$ROS_IMG" "$DIST/ros.erofs"
+# Name the images by their content: the service worker keeps what it fetched of them for good
+rm -f "$DIST"/*.erofs "$DIST"/ros.erofs.[0-9]* "$DIST/parts.json"   # older builds' images
+DEB_NAME=debian.$(sha256sum "$DEB_IMG" | cut -c1-16).erofs
+ROS_NAME=ros.$(sha256sum "$ROS_IMG" | cut -c1-16).erofs
+cp "$DEB_IMG" "$DIST/$DEB_NAME"
+cp "$ROS_IMG" "$DIST/$ROS_NAME"
+sed -i -e "s|\"debian\.erofs\"|\"$DEB_NAME\"|" -e "s|\"ros\.erofs\"|\"$ROS_NAME\"|" "$DIST/main.js"
 [ "$(stat -c %s "$ROS_IMG")" -le $((100 * 1024 * 1024)) ] || echo "warning: ros.erofs is over GitHub Pages' 100 MiB file limit" >&2
 ls -la "$DIST" | awk 'NR>1 {print $5, $9}'
