@@ -15,8 +15,11 @@ srv.stdout.setEncoding("utf8").on("data", (s) => { for (const m of s.matchAll(/^
 await new Promise((r) => setTimeout(r, 500));
 process.on("exit", () => srv.kill());   // also when a step throws
 mkdirSync("out", { recursive: true });
-const b = await chromium.launch();
-const p = await b.newPage({ viewport: { width: 1100, height: 700 } });
+// A fake camera (a test pattern), allowed without asking
+const b = await chromium.launch({ args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
+const ctx = await b.newContext({ viewport: { width: 1100, height: 700 } });
+await ctx.grantPermissions(["camera"], { origin: "http://127.0.0.1:8099" });
+const p = await ctx.newPage();
 p.on("console", (m) => /\[page\]|error/i.test(m.text()) && console.log("console:", m.text().slice(0, 200)));
 const t0 = Date.now();
 const sec = () => ((Date.now() - t0) / 1000).toFixed(1) + "s";
@@ -31,12 +34,17 @@ const waitFor = (re, n = 0, timeout = 120000) => p.waitForFunction(([src, n]) =>
   (document.querySelector(".pane.active .xterm-rows")?.innerText.match(new RegExp(src, "g")) ?? []).length > n, [re.source, n], { timeout });
 const count = (re) => p.evaluate((src) => (document.querySelector(".pane.active .xterm-rows")?.innerText.match(new RegExp(src, "g")) ?? []).length, re.source);
 const run = async (cmd, re, timeout) => { await p.keyboard.type(cmd + "\n"); await waitFor(re, 0, timeout); };
+// Clear the active tab and wait until it is: what was on it must not count as new output
+const clear = async () => {
+  await p.keyboard.type("clear\n");
+  await p.waitForFunction(() => !/Publishing|clear/.test(document.querySelector(".pane.active .xterm-rows")?.innerText ?? ""), null, { timeout: 30000 });
+};
 await p.click(".pane.active");
 // Type like a user and time until the first "Publishing" shows (the first run fetches files over HTTP as it goes)
 for (const [name, cmd] of [["ros2 run demo_nodes_cpp talker (1st)", "ros2 run demo_nodes_cpp talker"],
                            ["ros2 run demo_nodes_cpp talker (2nd)", "ros2 run demo_nodes_cpp talker"],
                            ["ros2 run demo_nodes_py talker (1st)", "ros2 run demo_nodes_py talker"]]) {
-  await run("clear", /~/);
+  await clear();
   const n0 = await count(/Publishing/), t = Date.now(), before = bytes;
   await p.keyboard.type(cmd + "\n");
   await waitFor(/Publishing/, n0, 300000);
@@ -46,7 +54,7 @@ for (const [name, cmd] of [["ros2 run demo_nodes_cpp talker (1st)", "ros2 run de
   await p.waitForTimeout(2000);
 }
 // Tabs: a talker on the console, a listener in a new tab
-await run("clear", /~/);
+await clear();
 await p.keyboard.type("ros2 run demo_nodes_cpp talker\n");
 await p.click("#new-tab");
 await run("echo @@$((6*7))", /@@42/);   // the new tab's shell is up
@@ -67,7 +75,7 @@ await p.reload();
 await ready();
 console.log(`Second visit: ${await p.textContent("#status")} after ${((Date.now() - t2) / 1000).toFixed(1)}s`);
 await p.click(".pane.active");
-await run("clear", /~/);
+await clear();
 const t3 = Date.now();
 await run("ros2 run demo_nodes_cpp talker", /Publishing/, 300000);
 console.log(`Second visit: ros2 run demo_nodes_cpp talker: first Publishing after ${((Date.now() - t3) / 1000).toFixed(1)}s, erofs bytes fetched in this visit: ${((bytes - before) / 1048576).toFixed(1)} MiB`);
@@ -79,12 +87,44 @@ const st4 = await p.textContent("#status");
 console.log(`Add-on tf: ${st4} after ${((Date.now() - t4) / 1000).toFixed(1)}s`);
 if (st4.startsWith("Failed")) { await b.close(); process.exit(1); }
 await p.click(".pane.active");
-await run("clear", /~/);
+await clear();
 const t5 = Date.now();
 await run("ros2 run tf2_ros static_transform_publisher --x 1 --frame-id map --child-frame-id base_link & ros2 run tf2_ros tf2_echo map base_link",
   /Translation: \[1\.000, 0\.000, 0\.000\]/, 300000);
 console.log(`Add-on tf: tf2_echo got the static transform after ${((Date.now() - t5) / 1000).toFixed(1)}s, erofs bytes fetched: ${((bytes - before4) / 1048576).toFixed(1)} MiB`);
 await p.keyboard.press("Control+C");
 await p.keyboard.type("kill %1\n");
+// The camera add-on: v4l2_camera publishes the browser's camera (/dev/video0) on /image_raw
+const t6 = Date.now();
+await p.goto("http://127.0.0.1:8099/?addons=camera");
+await ready();
+const st6 = await p.textContent("#status");
+console.log(`Add-on camera: ${st6} after ${((Date.now() - t6) / 1000).toFixed(1)}s`);
+if (st6.startsWith("Failed")) { await b.close(); process.exit(1); }
+await p.click(".pane.active");
+await clear();
+await p.keyboard.type("ros2 run v4l2_camera v4l2_camera_node\n");
+const tcam = Date.now();
+await p.click("#new-tab");
+await run("echo @@$((6*7))", /@@42/);   // the new tab's shell is up
+await run("ros2 topic hz /image_raw", /average rate/, 300000);
+console.log(`Add-on camera: first ros2 topic hz output ${((Date.now() - tcam) / 1000).toFixed(1)}s after starting the node`);
+await p.waitForTimeout(15000);
+const rates = await p.evaluate(() => document.querySelector(".pane.active .xterm-rows").innerText.match(/average rate: [0-9.]+/g));
+console.log(`Add-on camera: 640x480 /image_raw, ${rates.at(-1)} Hz`);
+await p.keyboard.press("Control+C");
+// show_image: the frames drawn in a panel on the page
+await clear();
+const tview = Date.now();
+await p.keyboard.type("show_image\n");
+await p.waitForFunction(() => / fps/.test(document.querySelector(".view .info")?.textContent ?? ""), null, { timeout: 300000 });
+console.log(`show_image: first frame drawn after ${((Date.now() - tview) / 1000).toFixed(1)}s`);
+await p.waitForTimeout(10000);
+console.log(`show_image: ${await p.textContent(".view .info")}`);
+await p.screenshot({ path: "out/camera-view.png" });
+await p.click(".view button");   // closing the panel ends show_image: the shell runs what was typed next
+await p.click(".pane.active");
+await run("echo @@$((7*8))", /@@56/, 30000);
+console.log("show_image: closing the panel ended it");
 await b.close();
 process.exit(0);
