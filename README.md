@@ -12,6 +12,8 @@ To run several nodes in one terminal, tmux is in the image too: here `tmux`, `Ct
 
 ![A talker and a listener side by side in tmux](docs/tmux.gif)
 
+More packages come as add-ons, chosen in the URL: `?addons=tf` adds tf2 and robot_state_publisher (see [Add-ons](#add-ons)).
+
 Known limitations: [docs/limitations.md](docs/limitations.md).
 
 ## How it works
@@ -20,8 +22,9 @@ Known limitations: [docs/limitations.md](docs/limitations.md).
 | --- | --- |
 | `debian.<hash>.erofs` | unkernel's Debian 13 image (78 MB), downloaded from unkernel's GitHub release |
 | `ros.<hash>.erofs` | RoboStack's ROS 2 Jazzy (`/opt/rosenv`) as lzma-compressed erofs (97 MB), without the files not needed at run time |
+| `addon-<name>.<hash>.erofs` | An add-on's packages ([`scripts/addons.txt`](scripts/addons.txt)), mounted over `ros.erofs` when the URL asks for it |
 | `sw.js` | Service worker: adds COOP / COEP headers, and keeps what was fetched of the images |
-| `main.js` | Boots the kernel in a worker, attaches `ros.erofs` as `/dev/wdb` and mounts it at `/opt/rosenv`; each new tab is a shell on its own pty (`vm.spawn`) |
+| `main.js` | Boots the kernel in a worker, attaches `ros.erofs` as `/dev/wdb` (and the add-ons after it) and mounts it at `/opt/rosenv`; each new tab is a shell on its own pty (`vm.spawn`) |
 
 - The disks are read lazily with HTTP Range requests: only what is used is downloaded. The page is ready in about 1.5 s.
 - The files the demos read (`ros2 run` and its libraries, [`scripts/ros-hot.txt`](scripts/ros-hot.txt)) are packed first in `ros.erofs`, and a header at its start has the SDK fetch them (39 MB) in the background once it is mounted, in a few large requests, while you type the first command.
@@ -52,6 +55,32 @@ The first run downloads less because the files it reads are packed together. The
 - **Keep the images in the browser.** The service worker answers the Range requests for `*.erofs` from the Cache API, in 1 MiB chunks, and caches the chunks it fetches.
 - **Compress with lzma, with a small dictionary.** With the default dictionary (up to 8 MiB) unkernel's kernel cannot mount the image (`Cannot allocate memory`: it cannot allocate the dictionary in one piece). A 256 KiB dictionary (`-zlzma,level=109,dictsize=262144 -C262144`) mounts. Compared with lz4hc (239 MB), the image is 96 MB, so less is downloaded; the first C++ talker is 2 to 3 s slower (decompression), while the second one (8.7 s → 5.1 s) and the first Python talker (16.8 s → 9.9 s) are faster.
 
+## Add-ons
+
+An add-on is a set of extra ROS 2 packages in an image of its own. Name the add-ons in the URL, separated by commas, and the page attaches their images as more disks and joins them over `ros.erofs` with a read-only overlayfs at `/opt/rosenv`:
+
+```
+https://<the page>/?addons=tf
+```
+
+| Add-on | Packages | Image |
+| --- | --- | --- |
+| `tf` | `tf2_ros` (`static_transform_publisher`, `tf2_echo`, `tf2_monitor`), `robot_state_publisher` | 1.2 MB |
+
+```sh
+ros2 run tf2_ros static_transform_publisher --x 1 --frame-id map --child-frame-id base_link &
+ros2 run tf2_ros tf2_echo map base_link
+```
+
+- The add-ons are chosen when the page opens; to change them, open the page with another URL. The kernel takes 16 disks, so at most 14 add-ons at once (the Debian image and `ros.erofs` are the other two).
+- An add-on's image is fetched like the others: lazily, and kept by the service worker.
+
+To add one, add a line `NAME SPEC [SPEC ...]` to [`scripts/addons.txt`](scripts/addons.txt) and build again. `build.sh` solves the base specs and all the add-ons' specs together, so every image has the same versions of what they share, then [`scripts/split.py`](scripts/split.py) sorts the files by package:
+
+- `ros.erofs` gets the packages the base specs need, and an add-on the packages its specs need that the base does not. A package that two add-ons need goes into both, so each works on its own (overlayfs shows one copy).
+- An add-on keeps whole its ROS packages, pure Python packages and the packages its specs name. Of its other dependencies only the shared libraries its programs link are kept: OpenCV, for one, pulls in Qt, ffmpeg and more that a node never loads. So their data files, plugins loaded at run time and Python modules with compiled parts (`cv2`, …) are left out, unless the base has them; `split.py` names the Python modules it leaves out.
+- Each image must stay under GitHub Pages' 100 MB file limit (`build.sh` warns).
+
 ## Build and test
 
 Requires Node.js, Python 3 and `mkfs.erofs` 1.8 or later (erofs-utils), for lzma's `dictsize`. Without it (Ubuntu 24.04 ships 1.7), `build.sh` builds erofs-utils 1.8 from source, which needs git, autoconf, automake, libtool, pkg-config, liblzma-dev and uuid-dev.
@@ -59,7 +88,7 @@ Requires Node.js, Python 3 and `mkfs.erofs` 1.8 or later (erofs-utils), for lzma
 ```sh
 ./build.sh                 # build into dist/ (about 3 minutes the first time)
 node serve.mjs 8080        # serve at http://127.0.0.1:8080/ (with Range support)
-node check.mjs             # open it in Chromium and take the measurements above (needs Playwright)
+node check.mjs             # open it in Chromium, take the measurements above and try the tf add-on (needs Playwright)
 node check.mjs --latency=40 --rate=50   # the same through a simulated 50 Mbit/s network
 node scripts/hot-files.mjs # list the files the demos read into scripts/ros-hot.txt (then build again)
 ```

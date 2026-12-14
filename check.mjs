@@ -71,5 +71,20 @@ await run("clear", /~/);
 const t3 = Date.now();
 await run("ros2 run demo_nodes_cpp talker", /Publishing/, 300000);
 console.log(`Second visit: ros2 run demo_nodes_cpp talker: first Publishing after ${((Date.now() - t3) / 1000).toFixed(1)}s, erofs bytes fetched in this visit: ${((bytes - before) / 1048576).toFixed(1)} MiB`);
+// An add-on (scripts/addons.txt): tf over the base, chosen in the URL
+const t4 = Date.now(), before4 = bytes;
+await p.goto("http://127.0.0.1:8099/?addons=tf");
+await ready();
+const st4 = await p.textContent("#status");
+console.log(`Add-on tf: ${st4} after ${((Date.now() - t4) / 1000).toFixed(1)}s`);
+if (st4.startsWith("Failed")) { await b.close(); process.exit(1); }
+await p.click(".pane.active");
+await run("clear", /~/);
+const t5 = Date.now();
+await run("ros2 run tf2_ros static_transform_publisher --x 1 --frame-id map --child-frame-id base_link & ros2 run tf2_ros tf2_echo map base_link",
+  /Translation: \[1\.000, 0\.000, 0\.000\]/, 300000);
+console.log(`Add-on tf: tf2_echo got the static transform after ${((Date.now() - t5) / 1000).toFixed(1)}s, erofs bytes fetched: ${((bytes - before4) / 1048576).toFixed(1)} MiB`);
+await p.keyboard.press("Control+C");
+await p.keyboard.type("kill %1\n");
 await b.close();
 process.exit(0);

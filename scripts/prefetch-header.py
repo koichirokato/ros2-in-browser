@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
-"""Write unkernel's distro header (KWDISTRO) into the first bytes of ros.erofs.
+"""Write unkernel's distro header (KWDISTRO) into the first bytes of a ROS 2 image (ros.erofs, an add-on).
 
 The header tells the SDK's HTTP disk what to fetch ahead (HttpBaseOptions):
   prefetch:   [0, start of the file data): the metadata, fetched when the page opens
-  background: [prefetch, end of the hot files): the files in scripts/ros-hot.txt, fetched in the
-              background once the guest first reads there (when the page sources setup.bash)
+  background: [prefetch, end of the hot files): the image's files in scripts/ros-hot.txt, fetched in
+              the background once the guest first reads there (when the page sources setup.bash)
 build.sh packs the image with -Eall-fragments, so all file data is one compressed stream (the
 packed file) in the order mkfs.erofs visits the files, and puts the hot files first (.hot/).
 
 erofs leaves its first 1024 bytes unused (the superblock starts at 1024), so the header fits there.
 
-Usage: prefetch-header.py IMAGE SOURCE_DIR HOT_DIR DUMP_EROFS
+Usage: prefetch-header.py IMAGE SOURCE_DIR HOT_DIR DUMP_EROFS [NAME]
   SOURCE_DIR: the directory the image was built from; HOT_DIR: its .hot directory
+  NAME: the image's name in the header (at most 31 bytes; default ros-jazzy)
 """
 import os
 import re
@@ -20,6 +21,9 @@ import subprocess
 import sys
 
 image, source, hot, dump = sys.argv[1:5]
+name = (sys.argv[5] if len(sys.argv) > 5 else "ros-jazzy").encode()
+if len(name) > 31:
+    sys.exit(f"name too long: {name.decode()}")
 
 
 def regular_size(path):
@@ -49,7 +53,7 @@ with open(image, "r+b") as f:
     if any(f.read(136)):
         sys.exit(f"{image}: its first bytes are not free")
     header = b"KWDISTRO" + struct.pack("<IIQQ", 1, 136, size, prefetch)
-    header += b"ros-jazzy".ljust(32, b"\0") + b"ros-jazzy".ljust(64, b"\0") + struct.pack("<Q", background)
+    header += name.ljust(32, b"\0") + name.ljust(64, b"\0") + struct.pack("<Q", background)
     f.seek(0)
     f.write(header)
 print(f"prefetch {prefetch / 1048576:.1f} MiB, background up to {background / 1048576:.1f} MiB of {size / 1048576:.1f} MiB")
