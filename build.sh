@@ -44,7 +44,8 @@ if [ ! -f "$PREFIX/setup.bash" ]; then
   "$WORK/venv/bin/python" "$HERE/scripts/mkenv.py" "$PREFIX" "${SPECS[@]}"
 fi
 ROS_IMG=${ROS_IMG:-$WORK/ros.erofs}
-if [ ! -f "$ROS_IMG" ]; then
+# (an image from an older build.sh has no prefetch header at its start: build it again)
+if [ ! -f "$ROS_IMG" ] || [ "$(head -c 8 "$ROS_IMG")" != KWDISTRO ]; then
   # Ship Python bytecode: the image is read-only, so without it every import compiles again.
   # The aarch64 python cannot run on the host, so compile with a host Python of the same version (3.14);
   # bytecode does not depend on the CPU. unchecked-hash .pyc files are used whatever the files' mtimes,
