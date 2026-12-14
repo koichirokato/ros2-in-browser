@@ -5,7 +5,7 @@
 // and the drawing follows it.
 //
 // /joy, as the joy package publishes it: axes [left X, left Y, right X, right Y], positive left and
-// up, in [-1, 1]; buttons [A, B, X, Y, LB, RB] (the browser's standard mapping), 0 or 1.
+// up, in [-1, 1]; buttons in the browser's standard mapping (BUTTONS), 0 or 1.
 // /cmd_vel: the left stick, up for forward (linear.x, up to MAX_LINEAR) and left for a left turn
 // (angular.z, up to MAX_ANGULAR). Sent while the stick is off center, and once more as zero when it
 // comes back, so that other publishers of /cmd_vel are not overridden while nobody touches it.
@@ -15,19 +15,28 @@ const RATE = 20;            // messages a second
 const MAX_LINEAR = 0.5;     // m/s
 const MAX_ANGULAR = 1.0;    // rad/s
 const DEADZONE = 0.08;
-const BUTTONS = ["A", "B", "X", "Y", "LB", "RB"];
+// The browser's standard mapping: A B X Y, LB RB, LT RT, Back Start, the sticks' buttons, then the
+// D-pad (up, down, left, right)
+const BUTTONS = ["A", "B", "X", "Y", "LB", "RB", "LT", "RT", "Back", "Start", "LS", "RS", "Up", "Down", "Left", "Right"];
 
+// The drawing: the body, the shoulder buttons behind it, the left stick and the face buttons at the
+// top, the D-pad and the right stick below them
+const D = (x, y, b) => `<rect class="btn" data-b="${b}" x="${x}" y="${y}" width="20" height="20" rx="3"/>`;
 const SVG = `
-<svg viewBox="0 0 480 230" class="pad">
-  <path class="shell" d="M120 40 h240 a90 90 0 0 1 86 116 l-18 48 a34 34 0 0 1 -58 6 l-40 -50 h-180 l-40 50 a34 34 0 0 1 -58 -6 l-18 -48 a90 90 0 0 1 86 -116 z"/>
-  <rect class="btn" data-b="4" x="70" y="10" width="90" height="24" rx="10"/><text x="115" y="27">LB</text>
-  <rect class="btn" data-b="5" x="320" y="10" width="90" height="24" rx="10"/><text x="365" y="27">RB</text>
-  <g class="stick" data-s="0"><circle class="well" cx="130" cy="110" r="46"/><circle class="knob" cx="130" cy="110" r="24"/></g>
-  <g class="stick" data-s="1"><circle class="well" cx="290" cy="160" r="40"/><circle class="knob" cx="290" cy="160" r="21"/></g>
-  <circle class="btn" data-b="3" cx="360" cy="78" r="17"/><text x="360" y="83">Y</text>
-  <circle class="btn" data-b="2" cx="326" cy="110" r="17"/><text x="326" y="115">X</text>
-  <circle class="btn" data-b="1" cx="394" cy="110" r="17"/><text x="394" y="115">B</text>
-  <circle class="btn" data-b="0" cx="360" cy="142" r="17"/><text x="360" y="147">A</text>
+<svg viewBox="0 0 480 250" class="pad">
+  <rect class="btn shoulder" data-b="4" x="84" y="24" width="100" height="34" rx="14"/><text x="134" y="42">LB</text>
+  <rect class="btn shoulder" data-b="5" x="296" y="24" width="100" height="34" rx="14"/><text x="346" y="42">RB</text>
+  <path class="shell" d="M150 46 H330 C392 46 420 72 432 122 L450 196 C458 232 422 250 396 226 L352 186 H128 L84 226 C58 250 22 232 30 196 L48 122 C60 72 88 46 150 46 Z"/>
+  <g class="stick" data-s="0"><circle class="well" cx="124" cy="104" r="34"/><circle class="knob" cx="124" cy="104" r="19"/></g>
+  <g class="stick" data-s="1"><circle class="well" cx="298" cy="150" r="30"/><circle class="knob" cx="298" cy="150" r="17"/></g>
+  ${D(176, 120, 12)}${D(176, 160, 13)}${D(156, 140, 14)}${D(196, 140, 15)}
+  <rect class="dpad-center" x="176" y="140" width="20" height="20"/>
+  <rect class="btn small" data-b="8" x="205" y="92" width="26" height="13" rx="6.5"/>
+  <rect class="btn small" data-b="9" x="249" y="92" width="26" height="13" rx="6.5"/>
+  <circle class="btn" data-b="3" cx="356" cy="74" r="15"/><text x="356" y="79">Y</text>
+  <circle class="btn" data-b="2" cx="326" cy="104" r="15"/><text x="326" y="109">X</text>
+  <circle class="btn" data-b="1" cx="386" cy="104" r="15"/><text x="386" y="109">B</text>
+  <circle class="btn" data-b="0" cx="356" cy="134" r="15"/><text x="356" y="139">A</text>
 </svg>`;
 
 const KEYS = { KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1], KeyA: [1, 0], ArrowLeft: [1, 0], KeyD: [-1, 0], ArrowRight: [-1, 0] };
@@ -65,6 +74,8 @@ export function toggleGamepad(bridge, container) {
   const sticks = [...svg.querySelectorAll(".stick")].map((g) => ({
     g, well: g.querySelector(".well"), knob: g.querySelector(".knob"), pointer: null,
   }));
+  // how far a knob moves from the center: it stays over its well
+  const travel = (s) => +s.well.getAttribute("r") - 0.6 * +s.knob.getAttribute("r");
   const toSvg = (e) => {
     const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse());
     return [pt.x, pt.y];
@@ -79,7 +90,7 @@ export function toggleGamepad(bridge, container) {
   for (const [i, s] of sticks.entries()) {
     const move = (e) => {
       const [px, py] = toSvg(e);
-      const r = +s.well.getAttribute("r");
+      const r = travel(s);
       setStick(i, -(px - +s.well.getAttribute("cx")) / r, -(py - +s.well.getAttribute("cy")) / r);
     };
     s.g.addEventListener("pointerdown", (e) => {
@@ -96,7 +107,7 @@ export function toggleGamepad(bridge, container) {
   }
   for (const el of svg.querySelectorAll(".btn")) {
     const b = +el.dataset.b;
-    el.addEventListener("pointerdown", (e) => { e.preventDefault(); view.panel.focus(); el.setPointerCapture(e.pointerId); buttons[b] = 1; });
+    el.addEventListener("pointerdown", (e) => { e.preventDefault(); buttons[b] = 1; view.panel.focus(); el.setPointerCapture(e.pointerId); });
     const up = () => { buttons[b] = 0; };
     el.addEventListener("pointerup", up);
     el.addEventListener("pointercancel", up);
@@ -139,7 +150,7 @@ export function toggleGamepad(bridge, container) {
   const draw = () => {
     readPad();
     for (const [i, s] of sticks.entries()) {
-      const r = +s.well.getAttribute("r");
+      const r = travel(s);
       s.knob.setAttribute("cx", +s.well.getAttribute("cx") - axes[2 * i] * r);
       s.knob.setAttribute("cy", +s.well.getAttribute("cy") - axes[2 * i + 1] * r);
       s.g.classList.toggle("on", axes[2 * i] !== 0 || axes[2 * i + 1] !== 0);

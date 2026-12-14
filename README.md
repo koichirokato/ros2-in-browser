@@ -37,7 +37,7 @@ The buttons at the right of the tabs open panels that work with ROS 2 from the p
 
 **Gamepad** draws a gamepad that publishes `/joy` (`sensor_msgs/Joy`) and `/cmd_vel` (`geometry_msgs/Twist`), so no gamepad is needed: drag its sticks with the mouse or a finger, press its buttons, or use W A S D or the arrow keys while the panel has the focus. When a real gamepad is connected (the browser's Gamepad API), it is used instead, and the drawing follows it.
 
-- `/joy`, 20 a second, as the joy package publishes it: `axes` are the left stick's X and Y and the right stick's X and Y, positive left and up; `buttons` are A, B, X, Y, LB and RB.
+- `/joy`, 20 a second, as the joy package publishes it: `axes` are the left stick's X and Y and the right stick's X and Y, positive left and up; `buttons` are in the browser's standard order: A, B, X, Y, LB, RB, LT, RT, Back, Start, the left and right sticks' buttons, then the D-pad's up, down, left and right.
 - `/cmd_vel` comes from the left stick: up is forward (`linear.x`, up to 0.5 m/s) and left is a left turn (`angular.z`, up to 1.0 rad/s). It is sent while the stick is off center, then once as zero, so it does not override another publisher of `/cmd_vel` while nobody touches it.
 
 ![ros2 topic echo /cmd_vel on the console, and the Gamepad panel](docs/gamepad.gif)
