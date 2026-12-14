@@ -109,7 +109,10 @@ if $need_build; then
     while read -r f; do
       if [ -f "$src/$f" ] && [ ! -L "$src/$f" ]; then i=$((i + 1)); ln "$src/$f" "$HOT/$(printf %05d $i)"; fi
     done < <(grep -v -e '^#' -e '^$' "$HERE/scripts/ros-hot.txt")
-    "$MKFS" --quiet --all-root -z"$COMPRESS" -C"$PCLUSTER" -Eall-fragments,dedupe -L "$label" -T0 "${EXCLUDE[@]}" "$IMG_DIR/$n.erofs.tmp" "$src"
+    # A fixed UUID (from the image's name; mkfs.erofs makes a random one): with -T0 the same files
+    # make the same image, so its hashed name, and what browsers keep of it, survive a rebuild
+    uuid=$(printf %s "$n" | md5sum | sed -E 's/^(.{8})(.{4})(.{4})(.{4})(.{12}).*/\1-\2-\3-\4-\5/')
+    "$MKFS" --quiet --all-root -z"$COMPRESS" -C"$PCLUSTER" -Eall-fragments,dedupe -L "$label" -U "$uuid" -T0 "${EXCLUDE[@]}" "$IMG_DIR/$n.erofs.tmp" "$src"
     python3 "$HERE/scripts/prefetch-header.py" "$IMG_DIR/$n.erofs.tmp" "$src" "$HOT" "$DUMP" "$hdr"
     mv "$IMG_DIR/$n.erofs.tmp" "$IMG_DIR/$n.erofs"
   done
