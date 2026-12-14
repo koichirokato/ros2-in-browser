@@ -57,13 +57,16 @@
   .topics .echo .more { color: #888; }
   .view:focus { outline: 1px solid #9cdcfe; }
   .pad { display: block; width: 100%; touch-action: none; user-select: none; -webkit-user-select: none; }
-  .pad .shell { fill: #333; stroke: #555; }
-  .pad .well { fill: #1e1e1e; stroke: #555; }
-  .pad .knob { fill: #666; stroke: #888; }
+  .pad .shell { fill: #3a3a3a; }
+  .pad .well { fill: #1e1e1e; }
+  .pad .knob { fill: #6a6a6a; stroke: #888; stroke-width: 1.5; }
+  .pad .dpad-center { fill: #4a4a4a; }
   .pad .stick { cursor: grab; }
   .pad .stick.on .knob { fill: #9cdcfe; }
-  .pad .btn { fill: #444; stroke: #666; cursor: pointer; }
+  .pad .btn { fill: #4a4a4a; cursor: pointer; }
+  .pad .btn.shoulder { fill: #2e2e2e; }
   .pad .btn.on { fill: #9cdcfe; }
+  .pad .btn.on + text { fill: #1e1e1e; }
   .pad text { fill: #ddd; font: 13px system-ui, sans-serif; text-anchor: middle; pointer-events: none; }
 </style>
 </head>
