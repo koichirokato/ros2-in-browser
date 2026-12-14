@@ -1,0 +1,59 @@
+#!/opt/rosenv/bin/python3
+"""Show an image topic on the page: show_image [TOPIC] (default /image_raw).
+
+Subscribes to a sensor_msgs/Image topic and sends each frame to the page over vsock
+(host CID 2, port 5100); the page draws it in a panel. The connection starts with
+  magic b"SHW1", topic length (u8), topic (UTF-8)
+and each frame is a header, then the data:
+  magic b"IMG1", width, height, step, data length (4 x u32, little-endian),
+  encoding length (u8), encoding (ASCII)
+"""
+
+import socket
+import struct
+import sys
+
+import rclpy
+from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from sensor_msgs.msg import Image
+
+PORT = 5100
+
+
+class ShowImage(Node):
+    def __init__(self, topic: str, sock: socket.socket):
+        super().__init__("show_image")
+        self.sock = sock
+        # Best effort, a short queue: frames the page cannot take in time are dropped
+        self.create_subscription(Image, topic, self.on_image, qos_profile_sensor_data)
+        self.get_logger().info(f"showing {topic} on the page")
+
+    def on_image(self, msg: Image) -> None:
+        enc = msg.encoding.encode("ascii")
+        data = memoryview(msg.data)
+        head = b"IMG1" + struct.pack("<IIIIB", msg.width, msg.height, msg.step, len(data), len(enc)) + enc
+        self.sock.sendall(head)
+        self.sock.sendall(data)
+
+
+def main() -> None:
+    args = rclpy.utilities.remove_ros_args(sys.argv)
+    topic = args[1] if len(args) > 1 else "/image_raw"
+    sock = socket.socket(socket.AF_VSOCK, socket.SOCK_STREAM)
+    sock.connect((socket.VMADDR_CID_HOST, PORT))
+    name = topic.encode()
+    sock.sendall(b"SHW1" + struct.pack("<B", len(name)) + name)
+    rclpy.init()
+    node = ShowImage(topic, sock)
+    try:
+        rclpy.spin(node)
+    except (KeyboardInterrupt, BrokenPipeError):
+        pass
+    finally:
+        sock.close()
+        rclpy.try_shutdown()
+
+
+if __name__ == "__main__":
+    main()

@@ -12,7 +12,22 @@ To run several nodes in one terminal, tmux is in the image too: here `tmux`, `Ct
 
 ![A talker and a listener side by side in tmux](docs/tmux.gif)
 
-More packages come as add-ons, chosen in the URL: `?addons=tf` adds tf2 and robot_state_publisher (see [Add-ons](#add-ons)).
+More packages come as add-ons, chosen in the URL: `?addons=tf` adds tf2 and robot_state_publisher, `?addons=camera` v4l2_camera (see [Add-ons](#add-ons)).
+
+### Camera
+
+The browser's camera is the guest's `/dev/video0` (V4L2, up to 1280x720 at 30 frames a second). Open the page with `?addons=camera`, and [v4l2_camera](https://github.com/tier4/ros2_v4l2_camera) publishes it on `/image_raw`:
+
+```sh
+ros2 run v4l2_camera v4l2_camera_node    # 640x480 by default; the browser asks for the camera here
+show_image                               # in a new tab: show /image_raw in a panel on the page
+```
+
+The browser asks for the camera only when a program starts streaming from `/dev/video0`, and lets it go when it stops.
+
+`show_image [TOPIC]` (default `/image_raw`) shows any `sensor_msgs/Image` topic in rgb8, bgr8, rgba8, bgra8, mono8 or yuv422_yuy2, with or without the add-on. It subscribes with rclpy and sends the frames to the page over vsock, which draws them on a canvas; × on the panel stops it. Here with Chromium's fake camera:
+
+![v4l2_camera on the console, show_image in a new tab](docs/camera.gif)
 
 Known limitations: [docs/limitations.md](docs/limitations.md).
 
@@ -24,11 +39,13 @@ Known limitations: [docs/limitations.md](docs/limitations.md).
 | `ros.<hash>.erofs` | RoboStack's ROS 2 Jazzy (`/opt/rosenv`) as lzma-compressed erofs (97 MB), without the files not needed at run time |
 | `addon-<name>.<hash>.erofs` | An add-on's packages ([`scripts/addons.txt`](scripts/addons.txt)), mounted over `ros.erofs` when the URL asks for it |
 | `sw.js` | Service worker: adds COOP / COEP headers, and keeps what was fetched of the images |
-| `main.js` | Boots the kernel in a worker, attaches `ros.erofs` as `/dev/wdb` (and the add-ons after it) and mounts it at `/opt/rosenv`; each new tab is a shell on its own pty (`vm.spawn`) |
+| `viewer.js`, `guest/show_image` | The image panels: `show_image` sends an image topic's frames over vsock (port 5100) and `viewer.js` draws them |
+| `main.js` | Boots the kernel in a worker with the browser's camera (`createCamera()`), attaches `ros.erofs` as `/dev/wdb` (and the add-ons after it) and mounts it at `/opt/rosenv`; each new tab is a shell on its own pty (`vm.spawn`) |
 
 - The disks are read lazily with HTTP Range requests: only what is used is downloaded. The page is ready in about 1.5 s.
 - The files the demos read (`ros2 run` and its libraries, [`scripts/ros-hot.txt`](scripts/ros-hot.txt)) are packed first in `ros.erofs`, and a header at its start has the SDK fetch them (39 MB) in the background once it is mounted, in a few large requests, while you type the first command.
-- The service worker keeps the parts of the images that were fetched in the Cache API, so a second visit downloads nothing. The images are named by their content, so a new build is fetched again and the old one's cache is deleted.- GitHub Pages cannot set response headers. The service worker adds COOP / COEP, so the page is cross-origin isolated and runs on several CPUs (2 by default). On the first visit the page registers the service worker and reloads once.
+- The service worker keeps the parts of the images that were fetched in the Cache API, so a second visit downloads nothing. The images are named by their content, so a new build is fetched again and the old one's cache is deleted.
+- GitHub Pages cannot set response headers. The service worker adds COOP / COEP, so the page is cross-origin isolated and runs on several CPUs (2 by default). On the first visit the page registers the service worker and reloads once.
 - GitHub Pages limits files to 100 MB. `ros.erofs` fits in one file: build and lint tools (CMake, cppcheck, flake8, pytest, …), Tcl/Tk, static libraries and the like are left out ([`scripts/ros-exclude.txt`](scripts/ros-exclude.txt)), and it is compressed with lzma.
 
 ## Measurements (Chromium, 2 CPUs)
@@ -46,6 +63,14 @@ Known limitations: [docs/limitations.md](docs/limitations.md).
 | Second visit: the C++ talker until the first message | 10.5 s | 10.7 s | 23.7 s | 0 (87 MB) |
 
 The first run downloads less because the files it reads are packed together. The rest of its time is decompressing them and starting Python.
+
+With `?addons=camera` and Chromium's fake camera, from a local server:
+
+| Action | Time |
+| --- | --- |
+| `v4l2_camera_node` until `ros2 topic hz /image_raw` in a new tab shows a rate | 15.7 s |
+| `/image_raw` (640x480, rgb8) | 28 to 29 Hz |
+| `show_image` until the first frame is drawn, and the rate drawn | 6.0 s, 28 to 29 fps |
 
 ## What made it fast
 
@@ -66,6 +91,7 @@ https://<the page>/?addons=tf
 | Add-on | Packages | Image |
 | --- | --- | --- |
 | `tf` | `tf2_ros` (`static_transform_publisher`, `tf2_echo`, `tf2_monitor`), `robot_state_publisher` | 1.2 MB |
+| `camera` | `v4l2_camera` (`v4l2_camera_node`), and of OpenCV the libraries it links | 23 MB |
 
 ```sh
 ros2 run tf2_ros static_transform_publisher --x 1 --frame-id map --child-frame-id base_link &
@@ -88,7 +114,7 @@ Requires Node.js, Python 3 and `mkfs.erofs` 1.8 or later (erofs-utils), for lzma
 ```sh
 ./build.sh                 # build into dist/ (about 3 minutes the first time)
 node serve.mjs 8080        # serve at http://127.0.0.1:8080/ (with Range support)
-node check.mjs             # open it in Chromium, take the measurements above and try the tf add-on (needs Playwright)
+node check.mjs             # open it in Chromium, take the measurements above and try the tf and camera add-ons (needs Playwright)
 node check.mjs --latency=40 --rate=50   # the same through a simulated 50 Mbit/s network
 node scripts/hot-files.mjs # list the files the demos read into scripts/ros-hot.txt (then build again)
 ```

@@ -5,8 +5,11 @@
 // Add-ons (scripts/addons.txt), chosen in the URL (?addons=tf,...), are images of extra packages
 // joined over ros.erofs with overlayfs.
 // build.sh replaces the images' names with their hashed ones (ros.<hash>.erofs) and fills in ADDONS.
+// The browser's camera is the guest's /dev/video0, and show_image (guest/show_image) shows an image
+// topic in a panel on the page (viewer.js).
 // The first tab is the guest's console; each new tab is a shell on its own pty (vm.spawn).
-import { createKernel } from "./vendor/unkernel/web.mjs";
+import { createKernel, createCamera } from "./vendor/unkernel/web.mjs";
+import { serveImages } from "./viewer.js";
 
 // Add-on name -> its image (build.sh fills this in)
 const ADDONS = {};
@@ -110,6 +113,8 @@ if (globalThis.waitingForServiceWorker) {
     worker: isolated,
     consoleSize: { cols: term.cols, rows: term.rows },
     onOutput: (b) => term.write(b),
+    // The browser's camera as /dev/video0 (V4L2); it is asked for only when a guest program starts streaming
+    camera: createCamera(),
   });
   globalThis.vm = vm;                   // for debugging
   connect(term, (d) => vm.write(d), (cols, rows) => vm.resize(cols, rows));
@@ -129,12 +134,23 @@ if (globalThis.waitingForServiceWorker) {
   ];
   const setup = [
     ...mount,
+    // conda's ncurses (clear, tput, …) reads the guest's terminfo, as the image leaves out its own
+    // (ros-exclude.txt); it names directories by the first letter in hex (78/xterm), Debian by the letter (x/xterm)
+    "for src in /etc/terminfo /lib/terminfo /usr/share/terminfo; do dst=/usr/local/share/terminfo-hex$src; mkdir -p $dst;" +
+      " for d in $src/?; do [ ! -d \"$d\" ] || ln -sfn \"$d\" $dst/$(printf %x \"'${d##*/}\"); done; done",
     // new shells source the ROS 2 environment
-    "printf '%s\\n' 'export PATH=/opt/rosenv/bin:$PATH ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST' '. /opt/rosenv/setup.bash' > /etc/profile.d/ros.sh",
+    "printf '%s\\n' 'export PATH=/opt/rosenv/bin:$PATH ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST'" +
+      " 'export TERMINFO_DIRS=/usr/local/share/terminfo-hex/etc/terminfo:/usr/local/share/terminfo-hex/lib/terminfo:/usr/local/share/terminfo-hex/usr/share/terminfo'" +
+      " '. /opt/rosenv/setup.bash' > /etc/profile.d/ros.sh",
     "echo '. /etc/profile.d/ros.sh' >> /etc/bash.bashrc",
   ].join(" && ");
   const r = await vm.exec("sh", ["-c", setup], { user: "root" });
   if (r.exitCode !== 0) throw new Error(`mounting ROS 2 failed (${r.exitCode}): ${r.stderr}`);
+  // show_image [TOPIC] shows an image topic in a panel on the page (viewer.js)
+  const showImage = await fetch("guest/show_image").then((r) => r.ok ? r.text() : null, () => null);
+  if (showImage) await vm.exec("sh", ["-c", "cat > /usr/local/bin/show_image && chmod 755 /usr/local/bin/show_image"], { user: "root", input: showImage });
+  else console.warn("[page] could not fetch guest/show_image");
+  serveImages(vm, document.getElementById("views"));
   // and so does the shell that is already running
   vm.write(". /etc/profile.d/ros.sh; clear; echo \"ROS_DISTRO=$ROS_DISTRO\"\n");
 
