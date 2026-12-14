@@ -1,38 +1,37 @@
-// The Gamepad panel: a gamepad drawn on the page, which publishes /joy (sensor_msgs/Joy) and
-// /cmd_vel (geometry_msgs/Twist) through the bridge (bridge.js). Drag its sticks with the mouse or a
-// finger (one finger a stick), press its buttons, or, while the panel has the focus, use W A S D or
-// the arrow keys for the left stick. A real gamepad (the Gamepad API) is used when one is connected,
-// and the drawing follows it.
+// The Gamepad panel: a gamepad drawn on the page, which publishes /joy (sensor_msgs/Joy) through the
+// bridge (bridge.js), as the joy package's game_controller_node does for a real one. Drag its sticks
+// with the mouse or a finger (one finger a stick), press its buttons, or, while the panel has the
+// focus, use W A S D or the arrow keys for the left stick and Space for A. A real gamepad (the
+// Gamepad API) is used when one is connected, and the drawing follows it.
 //
-// /joy, as the joy package publishes it: axes [left X, left Y, right X, right Y], positive left and
-// up, in [-1, 1]; buttons in the browser's standard mapping (BUTTONS), 0 or 1.
-// /cmd_vel: the left stick, up for forward (linear.x, up to MAX_LINEAR) and left for a left turn
-// (angular.z, up to MAX_ANGULAR). Sent while the stick is off center, and once more as zero when it
-// comes back, so that other publishers of /cmd_vel are not overridden while nobody touches it.
+// /joy has game_controller_node's layout (the joy package's README), so that what reads /joy, such as
+// teleop_twist_joy (?addons=teleop), works as with a real gamepad: axes [left X, left Y, right X,
+// right Y, left trigger, right trigger], the sticks positive left and up in [-1, 1], the triggers 0
+// released and -1 pressed; buttons (BUTTONS) 0 or 1.
 import { makePanel } from "./panels.js";
 
-const RATE = 20;            // messages a second
-const MAX_LINEAR = 0.5;     // m/s
-const MAX_ANGULAR = 1.0;    // rad/s
-const DEADZONE = 0.08;
-// The browser's standard mapping: A B X Y, LB RB, LT RT, Back Start, the sticks' buttons, then the
-// D-pad (up, down, left, right)
-const BUTTONS = ["A", "B", "X", "Y", "LB", "RB", "LT", "RT", "Back", "Start", "LS", "RS", "Up", "Down", "Left", "Right"];
+const RATE = 20;            // messages a second, as joy's autorepeat_rate
+const DEADZONE = 0.05;      // as joy's deadzone
+// game_controller_node's buttons
+const BUTTONS = ["A", "B", "X", "Y", "Back", "Guide", "Start", "LS", "RS", "LB", "RB", "Up", "Down", "Left", "Right",
+  "Misc", "Paddle1", "Paddle2", "Paddle3", "Paddle4", "Touchpad"];
+// The browser's standard mapping -> those (its LT and RT, 6 and 7, are axes 4 and 5)
+const FROM_STANDARD = [0, 1, 2, 3, 9, 10, null, null, 4, 6, 7, 8, 11, 12, 13, 14, 5];
 
 // The drawing: the body, the shoulder buttons behind it, the left stick and the face buttons at the
 // top, the D-pad and the right stick below them
 const D = (x, y, b) => `<rect class="btn" data-b="${b}" x="${x}" y="${y}" width="20" height="20" rx="3"/>`;
 const SVG = `
 <svg viewBox="0 0 480 250" class="pad">
-  <rect class="btn shoulder" data-b="4" x="84" y="24" width="100" height="34" rx="14"/><text x="134" y="42">LB</text>
-  <rect class="btn shoulder" data-b="5" x="296" y="24" width="100" height="34" rx="14"/><text x="346" y="42">RB</text>
+  <rect class="btn shoulder" data-b="9" x="84" y="24" width="100" height="34" rx="14"/><text x="134" y="42">LB</text>
+  <rect class="btn shoulder" data-b="10" x="296" y="24" width="100" height="34" rx="14"/><text x="346" y="42">RB</text>
   <path class="shell" d="M150 46 H330 C392 46 420 72 432 122 L450 196 C458 232 422 250 396 226 L352 186 H128 L84 226 C58 250 22 232 30 196 L48 122 C60 72 88 46 150 46 Z"/>
   <g class="stick" data-s="0"><circle class="well" cx="124" cy="104" r="34"/><circle class="knob" cx="124" cy="104" r="19"/></g>
   <g class="stick" data-s="1"><circle class="well" cx="298" cy="150" r="30"/><circle class="knob" cx="298" cy="150" r="17"/></g>
-  ${D(176, 120, 12)}${D(176, 160, 13)}${D(156, 140, 14)}${D(196, 140, 15)}
+  ${D(176, 120, 11)}${D(176, 160, 12)}${D(156, 140, 13)}${D(196, 140, 14)}
   <rect class="dpad-center" x="176" y="140" width="20" height="20"/>
-  <rect class="btn small" data-b="8" x="205" y="92" width="26" height="13" rx="6.5"/>
-  <rect class="btn small" data-b="9" x="249" y="92" width="26" height="13" rx="6.5"/>
+  <rect class="btn small" data-b="4" x="205" y="92" width="26" height="13" rx="6.5"/>
+  <rect class="btn small" data-b="6" x="249" y="92" width="26" height="13" rx="6.5"/>
   <circle class="btn" data-b="3" cx="356" cy="74" r="15"/><text x="356" y="79">Y</text>
   <circle class="btn" data-b="2" cx="326" cy="104" r="15"/><text x="326" y="109">X</text>
   <circle class="btn" data-b="1" cx="386" cy="104" r="15"/><text x="386" y="109">B</text>
@@ -46,14 +45,11 @@ let open = null;
 export function toggleGamepad(bridge, container) {
   if (open) { open.close(); return; }
   const joy = bridge.publisher("/joy", "sensor_msgs/msg/Joy");
-  const twist = bridge.publisher("/cmd_vel", "geometry_msgs/msg/Twist");
   let timer = 0, raf = 0;
   const close = () => {
     clearInterval(timer);
     cancelAnimationFrame(raf);
-    if (moving) twist.publish({});   // stop what it was driving
     joy.close();
-    twist.close();
     view.panel.remove();
     open = null;
   };
@@ -65,11 +61,10 @@ export function toggleGamepad(bridge, container) {
   const svg = view.panel.querySelector("svg");
 
   // What the drawn pad (pointer and keys) holds; a real gamepad's state replaces it while one is connected
-  const axes = [0, 0, 0, 0];
+  const axes = [0, 0, 0, 0, 0, 0];
   const buttons = new Array(BUTTONS.length).fill(0);
   const keys = new Set();
   let pad = null;   // the real gamepad's id
-  let moving = false;
 
   const sticks = [...svg.querySelectorAll(".stick")].map((g) => ({
     g, well: g.querySelector(".well"), knob: g.querySelector(".knob"), pointer: null,
@@ -119,13 +114,17 @@ export function toggleGamepad(bridge, container) {
     setStick(0, x, y);
   };
   view.panel.addEventListener("keydown", (e) => {
+    if (e.code === "Space") { e.preventDefault(); buttons[0] = 1; return; }   // A
     if (!KEYS[e.code]) return;
     e.preventDefault();
     keys.add(e.code);
     keysToStick();
   });
-  view.panel.addEventListener("keyup", (e) => { if (keys.delete(e.code)) keysToStick(); });
-  view.panel.addEventListener("blur", () => { keys.clear(); keysToStick(); });
+  view.panel.addEventListener("keyup", (e) => {
+    if (e.code === "Space") buttons[0] = 0;
+    else if (keys.delete(e.code)) keysToStick();
+  });
+  view.panel.addEventListener("blur", () => { keys.clear(); keysToStick(); buttons[0] = 0; });
 
   // The real gamepad, if one is connected: the first with the standard mapping, or the first
   const readPad = () => {
@@ -143,7 +142,10 @@ export function toggleGamepad(bridge, container) {
     };
     setStick(0, a(0), a(1), false);
     setStick(1, a(2), a(3), false);
-    for (let i = 0; i < buttons.length; i++) buttons[i] = gp.buttons[i]?.pressed ? 1 : 0;
+    buttons.fill(0);
+    FROM_STANDARD.forEach((j, i) => { if (j !== null && gp.buttons[i]?.pressed) buttons[j] = 1; });
+    axes[4] = -(gp.buttons[6]?.value ?? 0);
+    axes[5] = -(gp.buttons[7]?.value ?? 0);
   };
 
   // Draw it as it is
@@ -163,10 +165,8 @@ export function toggleGamepad(bridge, container) {
   const fmt = (v) => (v >= 0 ? "+" : "") + v.toFixed(2);
   timer = setInterval(() => {
     joy.publish({ header: { stamp: "now", frame_id: "joy" }, axes: [...axes], buttons: [...buttons] });
-    const lin = axes[1] * MAX_LINEAR, ang = axes[0] * MAX_ANGULAR;
-    const on = lin !== 0 || ang !== 0;
-    if (on || moving) twist.publish({ linear: { x: lin }, angular: { z: ang } });
-    moving = on;
-    view.setInfo(`/joy /cmd_vel ${fmt(lin)} m/s ${fmt(ang)} rad/s` + (pad ? ` · ${pad.replace(/\s*\(.*$/, "")}` : " · drag, or W A S D"));
+    const held = BUTTONS.filter((_, i) => buttons[i]).join(" ");
+    view.setInfo(`/joy · left ${fmt(axes[0])} ${fmt(axes[1])}` + (held ? ` · ${held}` : "") +
+      (pad ? ` · ${pad.replace(/\s*\(.*$/, "")}` : " · drag, or W A S D and Space"));
   }, 1000 / RATE);
 }
