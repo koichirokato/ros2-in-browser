@@ -1,6 +1,8 @@
 // Boot unkernel's Debian and mount the ROS 2 environment (ros.erofs) at /opt/rosenv.
 // ros.erofs is RoboStack's ROS 2 Jazzy (linux-aarch64) packed as erofs; only the parts
-// that are used are fetched, with HTTP Range requests.
+// that are used are fetched, with HTTP Range requests. Its header (scripts/prefetch-header.py) has
+// the files `ros2 run` reads fetched in the background once it is mounted.
+// build.sh replaces the images' names with their hashed ones (ros.<hash>.erofs).
 // The first tab is the guest's console; each new tab is a shell on its own pty (vm.spawn).
 import { createKernel } from "./vendor/unkernel/web.mjs";
 

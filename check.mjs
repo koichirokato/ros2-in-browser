@@ -1,24 +1,28 @@
 // Serve dist/ locally, open it in Chromium and check that ROS 2 runs.
-// Usage: node check.mjs [--isolate]
+// Usage: node check.mjs [--isolate] [--latency=MS] [--rate=MBIT]
+//   --latency, --rate: passed to serve.mjs, to measure over a slower network
 import { createRequire } from "node:module";
 const { chromium } = createRequire(import.meta.url)("playwright");
 import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 
 const isolate = process.argv.includes("--isolate");
-const srv = spawn(process.execPath, ["serve.mjs", "8099", ...(isolate ? ["--isolate"] : [])], { cwd: new URL(".", import.meta.url).pathname, stdio: "inherit" });
+const serveArgs = process.argv.slice(2).filter((a) => /^--(isolate|latency=|rate=)/.test(a));
+const srv = spawn(process.execPath, ["serve.mjs", "8099", "--log", ...serveArgs], { cwd: new URL(".", import.meta.url).pathname, stdio: ["ignore", "pipe", "inherit"] });
+// The bytes of the disk images that the server sent
+let bytes = 0;
+srv.stdout.setEncoding("utf8").on("data", (s) => { for (const m of s.matchAll(/^erofs (\d+)$/gm)) bytes += Number(m[1]); });
 await new Promise((r) => setTimeout(r, 500));
 process.on("exit", () => srv.kill());   // also when a step throws
 mkdirSync("out", { recursive: true });
 const b = await chromium.launch();
 const p = await b.newPage({ viewport: { width: 1100, height: 700 } });
-let bytes = 0;
-p.on("response", async (r) => { if (/\.erofs$/.test(r.url())) bytes += Number((await r.allHeaders())["content-length"] ?? 0); });
 p.on("console", (m) => /\[page\]|error/i.test(m.text()) && console.log("console:", m.text().slice(0, 200)));
 const t0 = Date.now();
 const sec = () => ((Date.now() - t0) / 1000).toFixed(1) + "s";
 await p.goto("http://127.0.0.1:8099/");
-await p.waitForFunction(() => /^(Ready|Failed)/.test(document.getElementById("status")?.textContent ?? ""), null, { timeout: 300000 });
+const ready = () => p.waitForFunction(() => /^(Ready|Failed)/.test(document.getElementById("status")?.textContent ?? ""), null, { timeout: 300000 });
+await ready();
 const st = await p.textContent("#status");
 console.log(sec(), st, "crossOriginIsolated:", await p.evaluate(() => crossOriginIsolated));
 if (st.startsWith("Failed")) { await b.close(); process.exit(1); }
@@ -56,5 +60,16 @@ await p.keyboard.type("exit\n");
 await p.waitForFunction(() => document.querySelectorAll(".pane").length === 1, null, { timeout: 30000 });
 console.log("Tabs: exit closed the tab");
 console.log(`erofs bytes fetched: ${(bytes / 1048576).toFixed(1)} MiB`);
+// A second visit: the service worker has kept what was fetched of the images
+const before = bytes;
+const t2 = Date.now();
+await p.reload();
+await ready();
+console.log(`Second visit: ${await p.textContent("#status")} after ${((Date.now() - t2) / 1000).toFixed(1)}s`);
+await p.click(".pane.active");
+await run("clear", /~/);
+const t3 = Date.now();
+await run("ros2 run demo_nodes_cpp talker", /Publishing/, 300000);
+console.log(`Second visit: ros2 run demo_nodes_cpp talker: first Publishing after ${((Date.now() - t3) / 1000).toFixed(1)}s, erofs bytes fetched in this visit: ${((bytes - before) / 1048576).toFixed(1)} MiB`);
 await b.close();
 process.exit(0);

@@ -18,31 +18,38 @@ Known limitations: [docs/limitations.md](docs/limitations.md).
 
 | File | What it is |
 | --- | --- |
-| `debian.erofs` | unkernel's Debian 13 image (78 MB), downloaded from unkernel's GitHub release |
-| `ros.erofs` | RoboStack's ROS 2 Jazzy (`/opt/rosenv`) as lzma-compressed erofs (96 MB), without the files not needed at run time |
-| `sw.js` | Service worker: adds COOP / COEP headers |
+| `debian.<hash>.erofs` | unkernel's Debian 13 image (78 MB), downloaded from unkernel's GitHub release |
+| `ros.<hash>.erofs` | RoboStack's ROS 2 Jazzy (`/opt/rosenv`) as lzma-compressed erofs (97 MB), without the files not needed at run time |
+| `sw.js` | Service worker: adds COOP / COEP headers, and keeps what was fetched of the images |
 | `main.js` | Boots the kernel in a worker, attaches `ros.erofs` as `/dev/wdb` and mounts it at `/opt/rosenv`; each new tab is a shell on its own pty (`vm.spawn`) |
 
 - The disks are read lazily with HTTP Range requests: only what is used is downloaded. The page is ready in about 1.5 s.
-- GitHub Pages cannot set response headers. The service worker adds COOP / COEP, so the page is cross-origin isolated and runs on several CPUs (2 by default). On the first visit the page registers the service worker and reloads once.
+- The files the demos read (`ros2 run` and its libraries, [`scripts/ros-hot.txt`](scripts/ros-hot.txt)) are packed first in `ros.erofs`, and a header at its start has the SDK fetch them (39 MB) in the background once it is mounted, in a few large requests, while you type the first command.
+- The service worker keeps the parts of the images that were fetched in the Cache API, so a second visit downloads nothing. The images are named by their content, so a new build is fetched again and the old one's cache is deleted.- GitHub Pages cannot set response headers. The service worker adds COOP / COEP, so the page is cross-origin isolated and runs on several CPUs (2 by default). On the first visit the page registers the service worker and reloads once.
 - GitHub Pages limits files to 100 MB. `ros.erofs` fits in one file: build and lint tools (CMake, cppcheck, flake8, pytest, …), Tcl/Tk, static libraries and the like are left out ([`scripts/ros-exclude.txt`](scripts/ros-exclude.txt)), and it is compressed with lzma.
 
-## Measurements (Chromium, local server, 2 CPUs)
+## Measurements (Chromium, 2 CPUs)
 
-| Action | Time | Downloaded |
-| --- | --- | --- |
-| Open the page until ready | 1.5 s | - |
-| `ros2 run demo_nodes_cpp talker` until the first message (1st run) | 16.1 s | 73 MB |
-| The same (2nd run) | 5.1 s | 0 |
-| `ros2 run demo_nodes_py talker` until the first message (1st run) | 9.9 s | 8 MB |
-| Python listener in a new tab hears the C++ talker on the console | 8.4 s | - |
+`node check.mjs`, from a local server, and `node check.mjs --latency=40 --rate=50`, through a simulated network (40 ms before each response, 50 Mbit/s). "Before" is the version without the ordered image and the service worker's cache.
 
-Served over the network, the first run also waits for the downloads.
+| Action | Local | 50 Mbit/s | 50 Mbit/s, before | Downloaded (before) |
+| --- | --- | --- | --- | --- |
+| Open the page until ready | 1.4 s | 5.0 s | 4.9 s | - |
+| `ros2 run demo_nodes_cpp talker` until the first message (1st run) | 10.2 s | 14.7 s | 24.7 s | 40 MB (76 MB) |
+| The same (2nd run) | 4.1 s | 4.5 s | 4.1 s | 0 |
+| `ros2 run demo_nodes_py talker` until the first message (1st run) | 7.6 s | 8.4 s | 8.2 s | 0 (8 MB) |
+| Python listener in a new tab hears the C++ talker on the console | 6.6 s | 7.5 s | 6.7 s | - |
+| Second visit: open the page until ready | 0.9 s | 3.4 s | 4.7 s | - |
+| Second visit: the C++ talker until the first message | 10.5 s | 10.7 s | 23.7 s | 0 (87 MB) |
+
+The first run downloads less because the files it reads are packed together. The rest of its time is decompressing them and starting Python.
 
 ## What made it fast
 
 - **Ship Python bytecode.** The image is read-only, so without `.pyc` files every import compiles again. The `.pyc` files conda installs are validated by timestamp, and the image sets every timestamp to 0 (`-T0`), so they were never used. `build.sh` rewrites all of them as `unchecked-hash` with the host's Python 3.14 (`compileall -f --invalidation-mode unchecked-hash`). This took the first `ros2 run` from 41 s to 13 s, and `ros2 pkg list` from 11.4 s to 4.0 s.
 - **Read 1 MiB per request** (`chunkSize`).
+- **Pack the files that are read first, and fetch them ahead.** mkfs.erofs writes a file's data where it first meets the file, so `build.sh` adds `.hot/`, hard links to the files in [`scripts/ros-hot.txt`](scripts/ros-hot.txt), which sorts before every other directory (it stays in the image as `/opt/rosenv/.hot`). With `-Eall-fragments` all file data is one compressed stream in that order, so the hot files are one range near the start of the image. [`scripts/prefetch-header.py`](scripts/prefetch-header.py) writes unkernel's distro header into the image's first bytes (erofs leaves them unused): the metadata is fetched when the page opens, and the hot range in the background once the guest reads in it. The C++ talker's first run downloads 40 MB instead of 76 MB, and the Python demos nothing more.
+- **Keep the images in the browser.** The service worker answers the Range requests for `*.erofs` from the Cache API, in 1 MiB chunks, and caches the chunks it fetches.
 - **Compress with lzma, with a small dictionary.** With the default dictionary (up to 8 MiB) unkernel's kernel cannot mount the image (`Cannot allocate memory`: it cannot allocate the dictionary in one piece). A 256 KiB dictionary (`-zlzma,level=109,dictsize=262144 -C262144`) mounts. Compared with lz4hc (239 MB), the image is 96 MB, so less is downloaded; the first C++ talker is 2 to 3 s slower (decompression), while the second one (8.7 s → 5.1 s) and the first Python talker (16.8 s → 9.9 s) are faster.
 
 ## Build and test
@@ -53,6 +60,8 @@ Requires Node.js, Python 3 and `mkfs.erofs` 1.8 or later (erofs-utils), for lzma
 ./build.sh                 # build into dist/ (about 3 minutes the first time)
 node serve.mjs 8080        # serve at http://127.0.0.1:8080/ (with Range support)
 node check.mjs             # open it in Chromium and take the measurements above (needs Playwright)
+node check.mjs --latency=40 --rate=50   # the same through a simulated 50 Mbit/s network
+node scripts/hot-files.mjs # list the files the demos read into scripts/ros-hot.txt (then build again)
 ```
 
 `build.sh` installs the ROS 2 environment into `/opt/rosenv` with [`scripts/mkenv.py`](scripts/mkenv.py) (py-rattler). conda embeds the prefix in files, so the guest mounts it at the same path. The host Python 3.14 used to compile bytecode goes into `/opt/rosenv-host`.

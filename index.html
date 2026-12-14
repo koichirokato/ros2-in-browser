@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ROS 2 in the browser (unkernel)</title>
-<!-- The service worker (sw.js) adds COOP / COEP headers and joins the split large files.
+<!-- The service worker (sw.js) adds COOP / COEP headers and keeps what was fetched of the disk images.
      On the first visit the page registers it and reloads once. -->
 <script>
   if ("serviceWorker" in navigator && !navigator.serviceWorker.controller) {
