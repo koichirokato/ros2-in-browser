@@ -12,7 +12,7 @@ To run several nodes in one terminal, tmux is in the image too: here `tmux`, `Ct
 
 ![A talker and a listener side by side in tmux](docs/tmux.gif)
 
-More packages come as add-ons, chosen in the URL: `?addons=tf` adds tf2 and robot_state_publisher, `?addons=camera` v4l2_camera (see [Add-ons](#add-ons)).
+More packages come as add-ons, chosen in the URL: `?addons=tf` adds tf2 and robot_state_publisher, `?addons=camera` v4l2_camera, `?addons=teleop` teleop_twist_joy (see [Add-ons](#add-ons)).
 
 ### Camera
 
@@ -35,12 +35,17 @@ The buttons at the right of the tabs open panels that work with ROS 2 from the p
 
 ![A talker on the console, its topic in the Topics panel](docs/topics.gif)
 
-**Gamepad** draws a gamepad that publishes `/joy` (`sensor_msgs/Joy`) and `/cmd_vel` (`geometry_msgs/Twist`), so no gamepad is needed: drag its sticks with the mouse or a finger, press its buttons, or use W A S D or the arrow keys while the panel has the focus. When a real gamepad is connected (the browser's Gamepad API), it is used instead, and the drawing follows it.
+**Gamepad** draws a gamepad that publishes `/joy` (`sensor_msgs/Joy`), as the joy package does for a real one, so no gamepad is needed: drag its sticks with the mouse or a finger, press its buttons, or, while the panel has the focus, use W A S D or the arrow keys for the left stick and Space for A. When a real gamepad is connected (the browser's Gamepad API), it is used instead, and the drawing follows it.
 
-- `/joy`, 20 a second, as the joy package publishes it: `axes` are the left stick's X and Y and the right stick's X and Y, positive left and up; `buttons` are in the browser's standard order: A, B, X, Y, LB, RB, LT, RT, Back, Start, the left and right sticks' buttons, then the D-pad's up, down, left and right.
-- `/cmd_vel` comes from the left stick: up is forward (`linear.x`, up to 0.5 m/s) and left is a left turn (`angular.z`, up to 1.0 rad/s). It is sent while the stick is off center, then once as zero, so it does not override another publisher of `/cmd_vel` while nobody touches it.
+`/joy` has the layout of joy's `game_controller_node`, 20 a second: `axes` are the left stick's X and Y, the right stick's X and Y (positive left and up), then the left and right triggers (0 released, -1 pressed); `buttons` are A, B, X, Y, Back, Guide, Start, the sticks' buttons, LB, RB, then the D-pad's up, down, left and right (and 6 more a gamepad may have). So what reads `/joy` works as with a real gamepad. To drive with it, turn `/joy` into `/cmd_vel` with [teleop_twist_joy](https://github.com/ros2/teleop_twist_joy), in the `teleop` add-on (`?addons=teleop`). Its defaults are for an older layout, so name the enable button (A) and the left stick's axes:
 
-![ros2 topic echo /cmd_vel on the console, and the Gamepad panel](docs/gamepad.gif)
+```sh
+ros2 run teleop_twist_joy teleop_node --ros-args -p enable_button:=0 -p axis_linear.x:=1 -p axis_angular.yaw:=0
+```
+
+It drives while A (or Space) is held: up is forward (`linear.x`, 0.5 m/s at most) and left a left turn (`angular.z`, 0.5 rad/s). Add `-p require_enable_button:=false` to drive without holding A.
+
+![teleop_twist_joy and ros2 topic echo /cmd_vel on the console, and the Gamepad panel](docs/gamepad.gif)
 
 **Sim** is a robot in a 2D room, simulated and drawn on the page, for what reads `/cmd_vel` to drive and sensors to look at. It drives as `/cmd_vel` says (`linear.x` and `angular.z`, a differential drive), stops at walls and when `/cmd_vel` has been quiet for half a second, and publishes:
 
@@ -50,7 +55,7 @@ The buttons at the right of the tabs open panels that work with ROS 2 from the p
 | `/tf` | `tf2_msgs/TFMessage` | the same transform, 20 a second; with `?addons=tf`, which has `tf2_msgs` |
 | `/scan` | `sensor_msgs/LaserScan` | frame `base_link`, 360 beams a turn from straight behind, counterclockwise, 0.12 to 8 m, 10 a second |
 
-The robot starts at `odom`'s origin facing +x (right, the red line; +y is up, the green one). Double-click the room to put it back. With the Gamepad panel, the left stick drives it; with `?addons=tf`, `tf2_echo` follows it:
+The robot starts at `odom`'s origin facing +x (right, the red line; +y is up, the green one). Double-click the room to put it back. With the Gamepad panel and teleop_twist_joy (`?addons=teleop`, above), the left stick drives it; with `?addons=tf`, `tf2_echo` follows it:
 
 ![tf2_echo odom base_link on the console, the robot driven with the Gamepad panel](docs/sim.gif)
 
@@ -141,6 +146,7 @@ https://<the page>/?addons=tf
 | --- | --- | --- |
 | `tf` | `tf2_ros` (`static_transform_publisher`, `tf2_echo`, `tf2_monitor`), `robot_state_publisher` | 1.2 MB |
 | `camera` | `v4l2_camera` (`v4l2_camera_node`), and of OpenCV the libraries it links | 23 MB |
+| `teleop` | `teleop_twist_joy` (`teleop_node`: `/joy` to `/cmd_vel`) | 0.6 MB |
 
 ```sh
 ros2 run tf2_ros static_transform_publisher --x 1 --frame-id map --child-frame-id base_link &
