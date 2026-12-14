@@ -145,5 +145,19 @@ console.log("Bridge: a message published from the page came back");
 await p.click("#open-topics");   // closes it
 await p.click(".pane.active");
 await p.keyboard.press("Control+C");
+// The Gamepad panel: its left stick pushed up is /cmd_vel forward at 0.5 m/s
+await clear();
+await p.keyboard.type("ros2 topic echo /cmd_vel geometry_msgs/msg/Twist\n");
+await p.click("#open-gamepad");
+const well = await p.locator(".pad .stick[data-s='0'] .well").boundingBox();
+await p.mouse.move(well.x + well.width / 2, well.y + well.height / 2);
+await p.mouse.down();
+await p.mouse.move(well.x + well.width / 2, well.y - 20, { steps: 5 });
+await waitFor(/x: 0\.5/, 0, 60000);
+await p.mouse.up();
+console.log("Gamepad: the left stick up published /cmd_vel forward");
+await p.click("#open-gamepad");
+await p.click(".pane.active");
+await p.keyboard.press("Control+C");
 await b.close();
 process.exit(0);
