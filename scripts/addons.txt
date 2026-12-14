@@ -1,0 +1,9 @@
+# Add-ons: extra ROS 2 packages, each packed as an image of its own (addon-NAME.<hash>.erofs) that the
+# page mounts over ros.erofs when the URL asks for it: ?addons=NAME[,NAME...]
+# One add-on per line: NAME SPEC [SPEC ...]. NAME: up to 24 lowercase letters, digits and "-".
+# build.sh solves the base specs and all add-ons' specs together, so the images share one set of
+# versions, then scripts/split.py sorts the files into the images. The page takes at most 14 add-ons
+# at once (the kernel takes 16 disks: the Debian image, ros.erofs and 14 more).
+
+# tf2 (static_transform_publisher, tf2_echo, tf2_monitor) and robot_state_publisher
+tf ros-jazzy-tf2-ros ros-jazzy-robot-state-publisher

@@ -2,9 +2,16 @@
 // ros.erofs is RoboStack's ROS 2 Jazzy (linux-aarch64) packed as erofs; only the parts
 // that are used are fetched, with HTTP Range requests. Its header (scripts/prefetch-header.py) has
 // the files `ros2 run` reads fetched in the background once it is mounted.
-// build.sh replaces the images' names with their hashed ones (ros.<hash>.erofs).
+// Add-ons (scripts/addons.txt), chosen in the URL (?addons=tf,...), are images of extra packages
+// joined over ros.erofs with overlayfs.
+// build.sh replaces the images' names with their hashed ones (ros.<hash>.erofs) and fills in ADDONS.
 // The first tab is the guest's console; each new tab is a shell on its own pty (vm.spawn).
 import { createKernel } from "./vendor/unkernel/web.mjs";
+
+// Add-on name -> its image (build.sh fills this in)
+const ADDONS = {};
+// The kernel takes 16 disks: the Debian image, ros.erofs and the add-ons
+const MAX_ADDONS = 14;
 
 const status = (s) => { document.getElementById("status").textContent = s; console.log("[page]", s); };
 const t0 = performance.now();
@@ -88,11 +95,16 @@ if (globalThis.waitingForServiceWorker) {
   // ignoreValidator: GitHub Pages edges disagree on ETags, so check the size only.
   // chunkSize: bytes per Range request; small chunks make the first run wait on many round trips.
   const http = (name) => ({ kind: "http", url: new URL(name, location.href).href, readOnly: true, ignoreValidator: true, chunkSize: 1 << 20 });
+  const addons = [...new Set((new URLSearchParams(location.search).get("addons") ?? "").split(",").map((a) => a.trim()).filter(Boolean))];
+  const unknown = addons.filter((a) => !Object.hasOwn(ADDONS, a));
+  if (unknown.length) throw new Error(`no add-on ${unknown.join(", ")} (there are: ${Object.keys(ADDONS).join(", ") || "none"})`);
+  if (addons.length > MAX_ADDONS) throw new Error(`at most ${MAX_ADDONS} add-ons at once`);
   status(`Booting Debian (${cpus} CPU)…`);
   const term = consoleTab.term;
   const vm = await createKernel({
     distro: http("debian.erofs"),
-    disks: [http("ros.erofs")],         // /dev/wdb (/dev/wda is the Debian image)
+    // /dev/wdb, then the add-ons from /dev/wdc (/dev/wda is the Debian image)
+    disks: [http("ros.erofs"), ...addons.map((a) => http(ADDONS[a]))],
     memoryMiB: 2048,
     cpus,
     worker: isolated,
@@ -103,9 +115,20 @@ if (globalThis.waitingForServiceWorker) {
   connect(term, (d) => vm.write(d), (cols, rows) => vm.resize(cols, rows));
 
   status("Mounting ROS 2…");
-  const setup = [
+  const dev = (i) => "/dev/wd" + String.fromCharCode("b".charCodeAt(0) + i);
+  const mount = addons.length ? [
+    // each image at /run/ros/NAME, and a read-only overlay of them at /opt/rosenv:
+    // the add-ons (the first named on top) over the base
+    "mkdir -p /run/ros/base /opt/rosenv",
+    `mount -t erofs -o ro ${dev(0)} /run/ros/base`,
+    ...addons.map((a, i) => `mkdir -p /run/ros/${a} && mount -t erofs -o ro ${dev(i + 1)} /run/ros/${a}`),
+    `mount -t overlay overlay -o lowerdir=${[...addons, "base"].map((a) => "/run/ros/" + a).join(":")} /opt/rosenv`,
+  ] : [
     "mkdir -p /opt/rosenv",
-    "mount -t erofs -o ro /dev/wdb /opt/rosenv",
+    `mount -t erofs -o ro ${dev(0)} /opt/rosenv`,
+  ];
+  const setup = [
+    ...mount,
     // new shells source the ROS 2 environment
     "printf '%s\\n' 'export PATH=/opt/rosenv/bin:$PATH ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST' '. /opt/rosenv/setup.bash' > /etc/profile.d/ros.sh",
     "echo '. /etc/profile.d/ros.sh' >> /etc/bash.bashrc",
@@ -141,7 +164,7 @@ if (globalThis.waitingForServiceWorker) {
     if (e.altKey && e.code === "KeyT") { e.preventDefault(); if (!e.repeat) newShell(); }
   }, true);
 
-  status(`Ready (${elapsed()}, ${cpus} CPU)`);
+  status(`Ready (${elapsed()}, ${cpus} CPU${addons.length ? ", add-ons: " + addons.join(", ") : ""})`);
   document.title = "ready: " + document.title;
   term.focus();
 } catch (e) {
