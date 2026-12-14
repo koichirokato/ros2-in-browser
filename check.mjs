@@ -155,7 +155,7 @@ await p.mouse.move(well.x + well.width / 2, well.y + well.height / 2);
 await p.mouse.down();
 await p.mouse.move(well.x + well.width / 2, well.y - 20, { steps: 5 });
 await p.keyboard.down("Space");   // A, held: the panel has the focus
-await waitFor(/^0\.5$/m, 0, 120000);
+await waitFor(/\n0\.5\b/, 0, 120000);
 await p.keyboard.up("Space");
 await p.mouse.up();
 console.log("Gamepad: the left stick up with A held drove teleop_twist_joy's /cmd_vel forward");
