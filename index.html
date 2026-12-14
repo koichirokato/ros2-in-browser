@@ -29,6 +29,10 @@
   nav button .close:hover { color: #f48771; }
   nav #new-tab { background: none; color: #9cdcfe; }
   nav #new-tab:disabled { color: #555; cursor: default; }
+  /* The panels' buttons, at the right of the tabs */
+  nav #tools { margin-left: auto; display: flex; gap: 2px; }
+  nav #tools button { background: none; color: #9cdcfe; }
+  nav #tools button:disabled { color: #555; cursor: default; }
   #terms { flex: 1; min-height: 0; position: relative; overflow: hidden; background: #000; }
   /* display: none, not visibility: hidden, so xterm stops rendering hidden tabs */
   .pane { position: absolute; inset: 0; padding: 4px 8px; display: none; }
@@ -42,6 +46,15 @@
   .view button { font: inherit; background: none; border: 0; color: #888; cursor: pointer; }
   .view button:hover { color: #f48771; }
   .view canvas { display: block; width: 100%; background: #000; }
+  /* The bridge's panels (topics.js, ...) */
+  .view .body { max-height: 60vh; overflow: auto; padding: 2px 8px 6px; font: 12px ui-monospace, monospace; }
+  .topics .topic { cursor: pointer; padding: 1px 0; white-space: nowrap; }
+  .topics .topic:hover .name, .topics .topic.open .name { color: #fff; }
+  .topics .type { color: #888; }
+  .topics .echo { margin: 2px 0 6px 12px; color: #ccc; }
+  .topics .echo .sub { margin-left: 12px; }
+  .topics .echo .num { color: #b5cea8; }
+  .topics .echo .more { color: #888; }
 </style>
 </head>
 <body>
@@ -50,7 +63,8 @@
   <span id="status">Starting…</span>
   <span>Try: <code>ros2 run demo_nodes_cpp talker</code> here and <code>ros2 run demo_nodes_py listener</code> in a new tab; for your camera, open <a href="?addons=camera">?addons=camera</a>, run <code>ros2 run v4l2_camera v4l2_camera_node</code> and <code>show_image</code> in a new tab</span>
 </header>
-<nav id="tabs"><button id="new-tab" title="New tab (Alt+T)" disabled>+ New tab</button></nav>
+<nav id="tabs"><button id="new-tab" title="New tab (Alt+T)" disabled>+ New tab</button>
+  <span id="tools"><button id="open-topics" title="The topics, and their messages" disabled>Topics</button></span></nav>
 <div id="terms"><div id="views"></div></div>
 <script src="vendor/xterm/xterm.js"></script>
 <script src="vendor/xterm/addon-fit.js"></script>

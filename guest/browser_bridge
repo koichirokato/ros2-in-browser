@@ -1,0 +1,241 @@
+#!/opt/rosenv/bin/python3
+"""Let the page publish and subscribe to ROS 2 topics: browser_bridge.
+
+The page (bridge.js) starts it and talks to it over its stdin and stdout, one JSON object per line.
+From the page:
+  {"op": "subscribe", "id": N, "topic": T, "type": "pkg/msg/Type" (optional), "rate": HZ (optional)}
+  {"op": "unsubscribe", "id": N}
+  {"op": "advertise", "id": N, "topic": T, "type": "pkg/msg/Type"}
+  {"op": "publish", "id": N, "msg": {...}}       a builtin_interfaces/Time given as "now" is the time
+                                                 now, and a float given as "nan", "inf" or "-inf" is that
+  {"op": "unadvertise", "id": N}
+  {"op": "topics", "id": N}
+To the page:
+  {"op": "ready"}
+  {"op": "msg", "id": N, "type": "pkg/msg/Type", "msg": {...}}   a float that is NaN or infinite is null
+  {"op": "topics", "id": N, "topics": [[name, [type, ...]], ...]}
+  {"op": "error", "id": N, "error": "..."}
+Without a type, a subscription waits until the topic shows up in the graph and takes its type.
+With a rate, the newest message is sent that many times a second at most. The QoS follows the
+publishers': best effort if one of them is, transient local if all of them are (latched topics).
+"""
+
+import array
+import json
+import math
+import queue
+import sys
+import threading
+
+import numpy
+import rclpy
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from rosidl_runtime_py.set_message import set_message_fields
+from rosidl_runtime_py.utilities import get_message
+
+out = sys.stdout.buffer
+
+
+def send(obj) -> None:
+    out.write(json.dumps(obj, separators=(",", ":")).encode() + b"\n")
+    out.flush()
+
+
+def finite(v: float):
+    return v if math.isfinite(v) else None
+
+
+def to_json(value):
+    """A message (or a field's value) as JSON types: lists for arrays, null for NaN and infinities."""
+    if hasattr(value, "get_fields_and_field_types"):
+        return {name: to_json(getattr(value, name)) for name in value.get_fields_and_field_types()}
+    if isinstance(value, float):
+        return finite(value)
+    if isinstance(value, (bool, int, str)) or value is None:
+        return value
+    if isinstance(value, bytes):
+        return list(value)
+    if isinstance(value, numpy.ndarray):
+        if value.dtype.kind == "f" and not numpy.isfinite(value).all():
+            return [finite(v) for v in value.tolist()]
+        return value.tolist()
+    if isinstance(value, array.array):
+        items = value.tolist()
+        return [finite(v) for v in items] if value.typecode in "fd" else items
+    if isinstance(value, (list, tuple)):
+        return [to_json(v) for v in value]
+    if isinstance(value, numpy.generic):
+        return to_json(value.item())
+    return str(value)
+
+
+def element_type(field_type: str) -> str:
+    """'sequence<geometry_msgs/TransformStamped, 8>' -> 'geometry_msgs/TransformStamped'"""
+    t = field_type
+    if t.startswith("sequence<"):
+        t = t[len("sequence<"):].rstrip(">").split(",")[0]
+    return t.split("[")[0]
+
+
+FLOATS = ("float", "double", "float32", "float64")
+SPECIAL = {"nan": math.nan, "inf": math.inf, "-inf": -math.inf}
+
+
+def prepare(fields: dict, cls, now: dict) -> None:
+    """Fill in what JSON cannot carry: "now" for a builtin_interfaces/Time is the time now, and
+    "nan", "inf" and "-inf" for a float are those floats."""
+    types = cls.get_fields_and_field_types()
+    for name, value in fields.items():
+        t = element_type(types.get(name, ""))
+        if t in FLOATS:
+            if isinstance(value, str):
+                fields[name] = SPECIAL.get(value, value)
+            elif isinstance(value, list):
+                fields[name] = [SPECIAL.get(v, v) if isinstance(v, str) else v for v in value]
+        elif "/" not in t:
+            continue
+        elif t == "builtin_interfaces/Time" and value == "now":
+            fields[name] = dict(now)
+        elif isinstance(value, dict):
+            prepare(value, get_message(t), now)
+        elif isinstance(value, list):
+            sub = get_message(t)
+            for v in value:
+                if isinstance(v, dict):
+                    prepare(v, sub, now)
+
+
+class Bridge(Node):
+    def __init__(self):
+        super().__init__("browser_bridge")
+        self.inbox: "queue.Queue[dict]" = queue.Queue()
+        # The stdin thread queues the page's requests and triggers this, so that they are
+        # handled on the executor's thread
+        self.wake = self.create_guard_condition(self.handle_requests)
+        self.subs = {}       # id -> subscription, or None while it waits for the topic's type
+        self.waiting = {}    # id -> request
+        self.pubs = {}       # id -> (publisher, message class)
+        self.create_timer(0.5, self.resolve_waiting)
+
+    def handle_requests(self) -> None:
+        while True:
+            try:
+                req = self.inbox.get_nowait()
+            except queue.Empty:
+                return
+            try:
+                op = getattr(self, "op_" + str(req.get("op")), None)
+                if op is None:
+                    raise ValueError(f"no op {req.get('op')!r}" + (f" ({req['error']})" if "error" in req else ""))
+                op(req)
+            except Exception as e:   # report it to the page and go on
+                send({"op": "error", "id": req.get("id"), "error": f"{type(e).__name__}: {e}"})
+
+    def qos_for(self, topic: str) -> QoSProfile:
+        qos = QoSProfile(depth=10)
+        infos = self.get_publishers_info_by_topic(topic)
+        if any(i.qos_profile.reliability == ReliabilityPolicy.BEST_EFFORT for i in infos):
+            qos.reliability = ReliabilityPolicy.BEST_EFFORT
+        if infos and all(i.qos_profile.durability == DurabilityPolicy.TRANSIENT_LOCAL for i in infos):
+            qos.durability = DurabilityPolicy.TRANSIENT_LOCAL
+        return qos
+
+    def op_subscribe(self, req: dict) -> None:
+        sid = req["id"]
+        if not req.get("type"):
+            types = dict(self.get_topic_names_and_types()).get(req["topic"])
+            if not types:
+                self.subs[sid] = None
+                self.waiting[sid] = req
+                return
+            req = dict(req, type=types[0])
+        cls = get_message(req["type"])
+        type_name = req["type"]
+        pending = []
+
+        def emit(msg) -> None:
+            send({"op": "msg", "id": sid, "type": type_name, "msg": to_json(msg)})
+
+        def on_msg(msg) -> None:
+            if timer is None:
+                emit(msg)
+            else:
+                pending[:] = [msg]   # only the newest waits for the timer
+
+        def on_timer() -> None:
+            if pending:
+                emit(pending.pop())
+
+        timer = self.create_timer(1.0 / req["rate"], on_timer) if req.get("rate") else None
+        sub = self.create_subscription(cls, req["topic"], on_msg, self.qos_for(req["topic"]))
+        sub.bridge_timer = timer
+        self.subs[sid] = sub
+
+    def resolve_waiting(self) -> None:
+        for sid, req in list(self.waiting.items()):
+            if dict(self.get_topic_names_and_types()).get(req["topic"]):
+                del self.waiting[sid]
+                self.op_subscribe(req)
+
+    def op_unsubscribe(self, req: dict) -> None:
+        self.waiting.pop(req["id"], None)
+        sub = self.subs.pop(req["id"], None)
+        if sub is not None:
+            if sub.bridge_timer is not None:
+                self.destroy_timer(sub.bridge_timer)
+            self.destroy_subscription(sub)
+
+    def op_advertise(self, req: dict) -> None:
+        cls = get_message(req["type"])
+        self.pubs[req["id"]] = (self.create_publisher(cls, req["topic"], QoSProfile(depth=10)), cls)
+
+    def op_publish(self, req: dict) -> None:
+        if req["id"] not in self.pubs:
+            return   # its advertise failed, and said so
+        pub, cls = self.pubs[req["id"]]
+        fields = req.get("msg") or {}
+        t = self.get_clock().now().to_msg()
+        prepare(fields, cls, {"sec": t.sec, "nanosec": t.nanosec})
+        msg = cls()
+        set_message_fields(msg, fields)
+        pub.publish(msg)
+
+    def op_unadvertise(self, req: dict) -> None:
+        pub = self.pubs.pop(req["id"], None)
+        if pub is not None:
+            self.destroy_publisher(pub[0])
+
+    def op_topics(self, req: dict) -> None:
+        send({"op": "topics", "id": req.get("id"), "topics": self.get_topic_names_and_types()})
+
+
+def read_stdin(node: Bridge) -> None:
+    for line in sys.stdin.buffer:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            node.inbox.put(json.loads(line))
+        except ValueError as e:
+            node.inbox.put({"op": None, "error": str(e)})
+        node.wake.trigger()
+    # the page went away
+    rclpy.try_shutdown()
+
+
+def main() -> None:
+    rclpy.init()
+    node = Bridge()
+    threading.Thread(target=read_stdin, args=(node,), daemon=True).start()
+    send({"op": "ready"})
+    try:
+        rclpy.spin(node)
+    except (KeyboardInterrupt, rclpy.executors.ExternalShutdownException):
+        pass
+    finally:
+        rclpy.try_shutdown()
+
+
+if __name__ == "__main__":
+    main()
