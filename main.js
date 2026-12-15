@@ -7,9 +7,12 @@
 // build.sh replaces the images' names with their hashed ones (ros.<hash>.erofs) and fills in ADDONS.
 // The browser's camera is the guest's /dev/video0, and show_image (guest/show_image) shows an image
 // topic in a panel on the page (viewer.js).
+// The panels' buttons (Topics, ...) talk to ROS 2 through guest/browser_bridge (bridge.js).
 // The first tab is the guest's console; each new tab is a shell on its own pty (vm.spawn).
 import { createKernel, createCamera } from "./vendor/unkernel/web.mjs";
 import { serveImages } from "./viewer.js";
+import { Bridge } from "./bridge.js";
+import { toggleTopics } from "./topics.js";
 
 // Add-on name -> its image (build.sh fills this in)
 const ADDONS = {};
@@ -146,12 +149,26 @@ if (globalThis.waitingForServiceWorker) {
   ].join(" && ");
   const r = await vm.exec("sh", ["-c", setup], { user: "root" });
   if (r.exitCode !== 0) throw new Error(`mounting ROS 2 failed (${r.exitCode}): ${r.stderr}`);
-  // show_image [TOPIC] shows an image topic in a panel on the page (viewer.js)
-  const showImage = await fetch("guest/show_image").then((r) => r.ok ? r.text() : null, () => null);
-  if (showImage) await vm.exec("sh", ["-c", "cat > /usr/local/bin/show_image && chmod 755 /usr/local/bin/show_image"], { user: "root", input: showImage });
-  else console.warn("[page] could not fetch guest/show_image");
-  serveImages(vm, document.getElementById("views"));
-  // and so does the shell that is already running
+  // The guest's programs for the page: show_image [TOPIC] shows an image topic in a panel (viewer.js),
+  // browser_bridge publishes and subscribes for the panels (bridge.js)
+  for (const name of ["show_image", "browser_bridge"]) {
+    const text = await fetch("guest/" + name).then((r) => r.ok ? r.text() : null, () => null);
+    if (text) await vm.exec("sh", ["-c", `cat > /usr/local/bin/${name} && chmod 755 /usr/local/bin/${name}`], { user: "root", input: text });
+    else console.warn("[page] could not fetch guest/" + name);
+  }
+  const views = document.getElementById("views");
+  serveImages(vm, views);
+  // The bridge starts when a panel first needs it
+  const bridge = new Bridge(vm);
+  globalThis.bridge = bridge;           // for debugging
+  bridge.onStatus = (s) => console.log("[page]", s);
+  const tool = (id, open) => {
+    const b = document.getElementById(id);
+    b.disabled = false;
+    b.addEventListener("click", open);
+  };
+  tool("open-topics", () => toggleTopics(bridge, views));
+  // The shell that is already running sources the ROS 2 environment too
   vm.write(". /etc/profile.d/ros.sh; clear; echo \"ROS_DISTRO=$ROS_DISTRO\"\n");
 
   // A new tab: a shell on its own pty. The tab closes when the shell exits.

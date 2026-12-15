@@ -1,7 +1,9 @@
 // Image panels: guest/show_image sends a sensor_msgs/Image topic's frames over vsock (port 5100),
-// and each connection gets a panel over the terminals that draws them on a canvas.
+// and each connection gets a panel at the right of the terminals that draws them on a canvas.
 // The connection starts with "SHW1", topic length (u8), topic; each frame is
 // "IMG1", width, height, step, data length (u32 LE), encoding length (u8), encoding, then the data.
+
+import { makePanel } from "./panels.js";
 
 export const IMAGE_PORT = 5100;
 
@@ -58,22 +60,10 @@ function toRgba(f, img) {
   return true;
 }
 
-function makePanel(container, onClose) {
-  const panel = document.createElement("div");
-  panel.className = "view";
-  panel.innerHTML = '<div class="bar"><span class="title"></span><span class="info"></span><button title="Close">×</button></div><canvas></canvas>';
-  panel.querySelector("button").addEventListener("click", onClose);
-  container.append(panel);
-  return {
-    panel,
-    canvas: panel.querySelector("canvas"),
-    setTitle: (t) => { panel.querySelector(".title").textContent = t; },
-    setInfo: (t) => { panel.querySelector(".info").textContent = t; },
-  };
-}
-
 async function show(conn, container) {
   const view = makePanel(container, () => { conn.close(); view.panel.remove(); });
+  view.canvas = document.createElement("canvas");
+  view.panel.append(view.canvas);
   const rd = new Reader(conn.readable);
   const hello = await rd.read(5);
   if (!hello || ascii(hello.subarray(0, 4)) !== "SHW1") { conn.close(); view.panel.remove(); return; }

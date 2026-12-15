@@ -29,6 +29,24 @@ The browser asks for the camera only when a program starts streaming from `/dev/
 
 ![v4l2_camera on the console, show_image in a new tab](docs/camera.gif)
 
+### Panels
+
+The buttons at the right of the tabs open panels that work with ROS 2 from the page. **Topics** lists the topics in the graph with their types; click one to see its latest message, as `ros2 topic echo` prints it (5 a second at most).
+
+![A talker on the console, its topic in the Topics panel](docs/topics.gif)
+
+The panels go through `browser_bridge`, a guest program (rclpy) that the page starts on pipes when a panel first needs it (it takes 10 to 15 s), and that publishes and subscribes for them. From JavaScript, with `bridge.js`:
+
+```js
+const stop = bridge.subscribe("/chatter", (msg) => console.log(msg.data));   // the type is looked up
+const pub = bridge.publisher("/cmd_vel", "geometry_msgs/msg/Twist");
+pub.publish({ linear: { x: 0.5 } });                                          // fields left out keep their defaults
+pub.publish({ header: { stamp: "now" } });                                    // a Time as "now": the guest's time now
+await bridge.topics();                                                        // [["/chatter", ["std_msgs/msg/String"]], ...]
+```
+
+Messages are plain objects, as JSON: arrays are lists, and NaN and infinities in messages that arrive are `null` (JSON has neither). A subscription takes the QoS of the topic's publishers (best effort if one of them is, transient local if all of them are), and `{ rate: HZ }` limits how many messages a second reach the page. Images are better shown with `show_image`, which sends their bytes as they are.
+
 Known limitations: [docs/limitations.md](docs/limitations.md).
 
 ## How it works
@@ -40,6 +58,8 @@ Known limitations: [docs/limitations.md](docs/limitations.md).
 | `addon-<name>.<hash>.erofs` | An add-on's packages ([`scripts/addons.txt`](scripts/addons.txt)), mounted over `ros.erofs` when the URL asks for it |
 | `sw.js` | Service worker: adds COOP / COEP headers, and keeps what was fetched of the images |
 | `viewer.js`, `guest/show_image` | The image panels: `show_image` sends an image topic's frames over vsock (port 5100) and `viewer.js` draws them |
+| `bridge.js`, `guest/browser_bridge` | The bridge: the page publishes and subscribes to topics through a guest program (rclpy), as JSON lines on its stdin and stdout |
+| `panels.js`, `topics.js` | The panels, in a column at the right of the terminals (which narrow while one is open), and the Topics panel |
 | `main.js` | Boots the kernel in a worker with the browser's camera (`createCamera()`), attaches `ros.erofs` as `/dev/wdb` (and the add-ons after it) and mounts it at `/opt/rosenv`; each new tab is a shell on its own pty (`vm.spawn`) |
 
 - The disks are read lazily with HTTP Range requests: only what is used is downloaded. The page is ready in about 1.5 s.
@@ -114,7 +134,7 @@ Requires Node.js, Python 3 and `mkfs.erofs` 1.8 or later (erofs-utils), for lzma
 ```sh
 ./build.sh                 # build into dist/ (about 3 minutes the first time)
 node serve.mjs 8080        # serve at http://127.0.0.1:8080/ (with Range support)
-node check.mjs             # open it in Chromium, take the measurements above and try the tf and camera add-ons (needs Playwright)
+node check.mjs             # open it in Chromium, take the measurements above and try the tf and camera add-ons and the bridge (needs Playwright)
 node check.mjs --latency=40 --rate=50   # the same through a simulated 50 Mbit/s network
 node scripts/hot-files.mjs # list the files the demos read into scripts/ros-hot.txt (then build again)
 ```

@@ -126,5 +126,24 @@ await p.click(".view button");   // closing the panel ends show_image: the shell
 await p.click(".pane.active");
 await run("echo @@$((7*8))", /@@56/, 30000);
 console.log("show_image: closing the panel ended it");
+// The bridge (bridge.js, guest/browser_bridge): the Topics panel lists /chatter and shows its messages
+await clear();
+await p.keyboard.type("ros2 run demo_nodes_cpp talker\n");
+const tb = Date.now();
+await p.click("#open-topics");
+await p.locator(".topics .topic", { hasText: "/chatter" }).click({ timeout: 300000 });
+await p.waitForFunction(() => /Hello World/.test(document.querySelector(".topics .echo")?.textContent ?? ""), null, { timeout: 60000 });
+console.log(`Topics: /chatter's messages shown ${((Date.now() - tb) / 1000).toFixed(1)}s after opening the panel (the bridge starting)`);
+// and a message published from the page, with NaN and "now", comes back
+const back = await p.evaluate(() => new Promise((resolve) => {
+  const pub = bridge.publisher("/check_scan", "sensor_msgs/msg/LaserScan");
+  const t = setInterval(() => pub.publish({ header: { stamp: "now" }, ranges: [1, NaN] }), 300);
+  const stop = bridge.subscribe("/check_scan", (m) => { stop(); clearInterval(t); pub.close(); resolve(m); }, { type: "sensor_msgs/msg/LaserScan" });
+}));
+if (back.header.stamp.sec === 0 || back.ranges[1] !== null) throw new Error("bridge: " + JSON.stringify(back));
+console.log("Bridge: a message published from the page came back");
+await p.click("#open-topics");   // closes it
+await p.click(".pane.active");
+await p.keyboard.press("Control+C");
 await b.close();
 process.exit(0);
