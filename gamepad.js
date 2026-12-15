@@ -9,7 +9,7 @@
 // teleop_twist_joy (?addons=teleop), works as with a real gamepad: axes [left X, left Y, right X,
 // right Y, left trigger, right trigger], the sticks positive left and up in [-1, 1], the triggers 0
 // released and -1 pressed; buttons (BUTTONS) 0 or 1.
-import { makePanel } from "./panels.js";
+import { singlePanel } from "./panels.js";
 
 const RATE = 20;            // messages a second, as joy's autorepeat_rate
 const DEADZONE = 0.05;      // as joy's deadzone
@@ -41,23 +41,9 @@ const SVG = `
 
 const KEYS = { KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1], KeyA: [1, 0], ArrowLeft: [1, 0], KeyD: [-1, 0], ArrowRight: [-1, 0] };
 
-let open = null;
-
-export function toggleGamepad(bridge, container) {
-  if (open) { open.close(); return; }
+export const { toggle: toggleGamepad } = singlePanel("Gamepad", (view, bridge) => {
   const joy = bridge.publisher("/joy", "sensor_msgs/msg/Joy");
   let timer = 0, raf = 0;
-  const close = () => {
-    clearInterval(timer);
-    cancelAnimationFrame(raf);
-    joy.close();
-    document.removeEventListener("visibilitychange", onHidden);
-    view.panel.remove();
-    open = null;
-  };
-  const view = makePanel(container, close);
-  open = { close };
-  view.setTitle("Gamepad");
   view.panel.insertAdjacentHTML("beforeend", SVG);
   view.panel.tabIndex = 0;   // for the keys
   const svg = view.panel.querySelector("svg");
@@ -190,4 +176,10 @@ export function toggleGamepad(bridge, container) {
     view.setInfo(`/joy · left ${fmt(axes[0])} ${fmt(axes[1])}` + (held ? ` · ${held}` : "") +
       (pad ? ` · ${pad.replace(/\s*\(.*$/, "")}` : " · drag, or W A S D and Space"));
   }, 1000 / RATE);
-}
+  return () => {
+    clearInterval(timer);
+    cancelAnimationFrame(raf);
+    joy.close();
+    document.removeEventListener("visibilitychange", onHidden);
+  };
+});

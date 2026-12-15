@@ -3,8 +3,7 @@
 
 The page (bridge.js) starts it and talks to it over its stdin and stdout, one JSON object per line.
 From the page:
-  {"op": "subscribe", "id": N, "topic": T, "type": "pkg/msg/Type" (optional), "rate": HZ (optional),
-   "latched": true (optional)}
+  {"op": "subscribe", "id": N, "topic": T, "type": "pkg/msg/Type" (optional), "rate": HZ (optional)}
   {"op": "unsubscribe", "id": N}
   {"op": "advertise", "id": N, "topic": T, "type": "pkg/msg/Type"}
   {"op": "publish", "id": N, "msg": {...}}       a builtin_interfaces/Time given as "now" is the time
@@ -16,10 +15,10 @@ To the page:
   {"op": "msg", "id": N, "type": "pkg/msg/Type", "msg": {...}}   a float that is NaN or infinite is null
   {"op": "topics", "id": N, "topics": [[name, [type, ...]], ...]}
   {"op": "error", "id": N, "error": "..."}
-Without a type, a subscription waits until the topic shows up in the graph and takes its type.
+A subscription waits until the topic has a publisher, and takes its type if it was not given.
 With a rate, the newest message is sent that many times a second at most. The QoS follows the
-publishers': best effort if one of them is, transient local if all of them are or the request is
-latched (a latched topic whose publishers come later, such as /tf_static)
+publishers': best effort if one of them is, transient local if all of them are (latched topics, such
+as /tf_static, whose publishers may come later)
 """
 
 import array
@@ -137,23 +136,24 @@ class Bridge(Node):
             except Exception as e:   # report it to the page and go on
                 send({"op": "error", "id": req.get("id"), "error": f"{type(e).__name__}: {e}"})
 
-    def qos_for(self, topic: str, latched: bool) -> QoSProfile:
+    @staticmethod
+    def qos_for(infos) -> QoSProfile:
         qos = QoSProfile(depth=10)
-        infos = self.get_publishers_info_by_topic(topic)
         if any(i.qos_profile.reliability == ReliabilityPolicy.BEST_EFFORT for i in infos):
             qos.reliability = ReliabilityPolicy.BEST_EFFORT
-        if latched or infos and all(i.qos_profile.durability == DurabilityPolicy.TRANSIENT_LOCAL for i in infos):
+        if all(i.qos_profile.durability == DurabilityPolicy.TRANSIENT_LOCAL for i in infos):
             qos.durability = DurabilityPolicy.TRANSIENT_LOCAL
         return qos
 
     def op_subscribe(self, req: dict) -> None:
         sid = req["id"]
-        if not req.get("type"):
-            types = dict(self.get_topic_names_and_types()).get(req["topic"])
-            if not types:
-                self.waiting[sid] = req
-                return
-            req = dict(req, type=types[0])
+        if req.get("type"):
+            get_message(req["type"])   # (a type that is not in the guest fails now, not once it is published)
+        infos = self.get_publishers_info_by_topic(req["topic"])
+        if not infos:
+            self.waiting[sid] = req
+            return
+        req = dict(req, type=req.get("type") or infos[0].topic_type)
         cls = get_message(req["type"])
         pending = []
 
@@ -171,17 +171,14 @@ class Bridge(Node):
                 emit(pending.pop())
 
         timer = self.create_timer(1.0 / req["rate"], on_timer) if req.get("rate") else None
-        self.subs[sid] = (self.create_subscription(cls, req["topic"], on_msg, self.qos_for(req["topic"], bool(req.get("latched")))), timer)
+        self.subs[sid] = (self.create_subscription(cls, req["topic"], on_msg, self.qos_for(infos)), timer)
 
     def resolve_waiting(self) -> None:
-        if not self.waiting:
-            return
-        topics = dict(self.get_topic_names_and_types())
         for sid, req in list(self.waiting.items()):
-            if topics.get(req["topic"]):
+            if self.count_publishers(req["topic"]):
                 # subscribe again, through handle_requests (which reports what fails)
                 del self.waiting[sid]
-                self.inbox.put(dict(req, type=topics[req["topic"]][0]))
+                self.inbox.put(req)
                 self.wake.trigger()
 
     def op_unsubscribe(self, req: dict) -> None:

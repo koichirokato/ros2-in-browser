@@ -174,17 +174,17 @@ if (globalThis.waitingForServiceWorker) {
     b.addEventListener("click", open);
   };
   // a number clicked in Topics is plotted
-  tool("open-topics", () => toggleTopics(bridge, views, { onField: (topic, path) => plotField(bridge, views, topic, path) }));
-  tool("open-gamepad", () => toggleGamepad(bridge, views));
-  tool("open-sim", () => toggleSim(bridge, views));
-  tool("open-plot", () => togglePlot(bridge, views));
-  tool("open-3d", () => toggle3d(bridge, views).catch((e) => console.error("3D:", e)));
+  tool("open-topics", () => toggleTopics(views, bridge, { onField: (topic, path) => plotField(views, bridge, topic, path) }));
+  tool("open-gamepad", () => toggleGamepad(views, bridge));
+  tool("open-sim", () => toggleSim(views, bridge));
+  tool("open-plot", () => togglePlot(views, bridge));
+  tool("open-3d", () => toggle3d(views, bridge));
   // and from a terminal: plot TOPIC/FIELD... (a host command: the guest runs it, the page answers)
   await vm.addCommand("plot", async (c) => {
     const say = async (text) => { const w = c.stderr.getWriter(); await w.write(new TextEncoder().encode(text)); w.releaseLock(); };
     if (!c.args.length) { await say("usage: plot TOPIC/FIELD... (e.g. plot /odom/pose/pose/position/x)\n"); return 2; }
     let failed = 0;
-    for (const a of c.args) { const e = await plotPath(bridge, views, a); if (e) { failed = 1; await say(`plot: ${a}: ${e}\n`); } }
+    for (const a of c.args) { const e = await plotPath(views, bridge, a); if (e) { failed = 1; await say(`plot: ${a}: ${e}\n`); } }
     return failed;
   });
   // The shell that is already running sources the ROS 2 environment too

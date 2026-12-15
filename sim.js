@@ -6,7 +6,7 @@
 //   /scan   sensor_msgs/LaserScan, frame base_link, 360 beams a turn, 10 a second
 // The robot starts at the odom frame's origin, facing +x (right). It stops when /cmd_vel has been quiet
 // for half a second, and at walls. Double-click the room to put it back at the start.
-import { makePanel } from "./panels.js";
+import { singlePanel } from "./panels.js";
 
 const ROOM = { w: 10, h: 7.5 };   // m, centered on the origin
 const RADIUS = 0.2;               // the robot's, m
@@ -53,10 +53,7 @@ function hits(x, y) {
   return ROUNDS.some(([cx, cy, r]) => Math.hypot(x - cx, y - cy) < r + RADIUS);
 }
 
-let open = null;
-
-export function toggleSim(bridge, container) {
-  if (open) { open.close(); return; }
+export const { toggle: toggleSim } = singlePanel("Sim", (view, bridge) => {
   const odomPub = bridge.publisher("/odom", "nav_msgs/msg/Odometry");
   // tf2_msgs comes with the tf add-on (?addons=tf)
   let noTf = false;
@@ -72,17 +69,6 @@ export function toggleSim(bridge, container) {
   let hitPoints = [];   // where the last scan's beams hit, [x, y] in the room
   const timers = [];
   let raf = 0;
-  const close = () => {
-    timers.forEach(clearInterval);
-    cancelAnimationFrame(raf);
-    stopCmd();
-    odomPub.close(); tfPub.close(); scanPub.close();
-    view.panel.remove();
-    open = null;
-  };
-  const view = makePanel(container, close);
-  open = { close };
-  view.setTitle("Sim");
   const canvas = document.createElement("canvas");
   canvas.width = ROOM.w * PX; canvas.height = ROOM.h * PX;
   canvas.title = "Double-click to put the robot back at the start";
@@ -155,7 +141,6 @@ export function toggleSim(bridge, container) {
     ctx.strokeStyle = "#c33"; ctx.beginPath(); ctx.moveTo(sx(0), sy(0)); ctx.lineTo(sx(0.5), sy(0)); ctx.stroke();
     ctx.strokeStyle = "#3a3"; ctx.beginPath(); ctx.moveTo(sx(0), sy(0)); ctx.lineTo(sx(0), sy(0.5)); ctx.stroke();
   }
-  let info = "";
   const draw = () => {
     ctx.drawImage(room, 0, 0);
     if (trail.length > 1) {
@@ -173,9 +158,14 @@ export function toggleSim(bridge, container) {
     ctx.lineTo(sx(robot.x + RADIUS * Math.cos(robot.th)), sy(robot.y + RADIUS * Math.sin(robot.th)));
     ctx.stroke();
     const deg = (robot.th * 180 / Math.PI).toFixed(0);
-    const text = `x ${robot.x.toFixed(2)} y ${robot.y.toFixed(2)} θ ${deg}° · ${robot.v.toFixed(2)} m/s ${robot.w.toFixed(2)} rad/s` + (gotCmd ? "" : " · waiting for /cmd_vel") + (noTf ? " · no /tf without ?addons=tf" : "");
-    if (text !== info) view.setInfo(info = text);
+    view.setInfo(`x ${robot.x.toFixed(2)} y ${robot.y.toFixed(2)} θ ${deg}° · ${robot.v.toFixed(2)} m/s ${robot.w.toFixed(2)} rad/s` + (gotCmd ? "" : " · waiting for /cmd_vel") + (noTf ? " · no /tf without ?addons=tf" : ""));
     raf = requestAnimationFrame(draw);
   };
   raf = requestAnimationFrame(draw);
-}
+  return () => {
+    timers.forEach(clearInterval);
+    cancelAnimationFrame(raf);
+    stopCmd();
+    odomPub.close(); tfPub.close(); scanPub.close();
+  };
+});

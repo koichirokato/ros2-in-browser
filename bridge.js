@@ -94,13 +94,12 @@ export class Bridge {
   }
 
   // Calls onMessage(msg, type) for each message on the topic. type (pkg/msg/Type) may be left out:
-  // the bridge waits for the topic and takes its type. rate: at most that many messages a second
-  // (the newest wins). latched: transient local, for a topic such as /tf_static whose publishers may
-  // come later. onError(text) is called if the bridge cannot subscribe. Returns a function that
-  // unsubscribes.
-  subscribe(topic, onMessage, { type, rate, latched, onError } = {}) {
+  // the bridge takes the type of the topic's publishers. rate: at most that many messages a second
+  // (the newest wins). The QoS follows the publishers' (the bridge waits for one). onError(text) is
+  // called if the bridge cannot subscribe. Returns a function that unsubscribes.
+  subscribe(topic, onMessage, { type, rate, onError } = {}) {
     const id = this.nextId++;
-    this.addLive({ op: "subscribe", id, topic, type, rate, latched }, (m) => m.op === "msg" ? onMessage(m.msg, m.type) : onError?.(m.error))
+    this.addLive({ op: "subscribe", id, topic, type, rate }, (m) => m.op === "msg" ? onMessage(m.msg, m.type) : onError?.(m.error))
       .catch((e) => onError?.(String(e.message ?? e)));
     return () => this.removeLive(id, "unsubscribe");
   }
@@ -119,11 +118,11 @@ export class Bridge {
     };
   }
 
-  // The topics in the graph and their types: [[name, [type, ...]], ...]. start: false to fail if the
-  // bridge is not running rather than start it (for a refresh that repeats)
-  async topics({ start = true } = {}) {
-    if (!start && !this.up) throw new Error("the bridge is not running");
-    await this.start();
+  // The topics in the graph and their types: [[name, [type, ...]], ...]. It does not start the bridge
+  // (a panel's refresh would start it again and again if it keeps stopping): start() does.
+  async topics() {
+    if (!this.ready) throw new Error("the bridge is not running");
+    await this.ready;
     const id = this.nextId++;
     const reply = new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
     try {
