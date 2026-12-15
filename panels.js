@@ -1,4 +1,4 @@
-// Panels over the terminals' top right: image views (viewer.js) and the bridge's panels
+// Panels in a column at the right of the terminals: image views (viewer.js) and the bridge's panels
 // (topics.js, ...). Each has a bar with its title, a line of info and ×.
 
 export function makePanel(container, onClose) {
