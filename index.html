@@ -75,6 +75,21 @@
   .pad .btn.shoulder { fill: #2e2e2e; }
   .pad .btn.on { fill: #9cdcfe; }
   .pad .btn.on + text { fill: #1e1e1e; }
+  .topics .echo .num { cursor: pointer; }
+  .topics .echo .num:hover { text-decoration: underline; }
+  .plot { font: 12px system-ui, sans-serif; color: #efefef; }
+  .plot form { display: flex; gap: 4px; margin: 4px 0; }
+  .plot input { flex: 1; font: 12px ui-monospace, monospace; background: #1e1e1e; color: #efefef; border: 1px solid #444; border-radius: 4px; padding: 3px 6px; }
+  .view .plot form button { color: #9cdcfe; }
+  .plot .legend { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 4px 0; }
+  .plot .legend .item { white-space: nowrap; }
+  .plot i { display: inline-block; width: 10px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+  .plot .legend .name { font-family: ui-monospace, monospace; }
+  .plot .legend .value { color: #9c9c9c; font-variant-numeric: tabular-nums; }
+  .plot .area { position: relative; }
+  .plot canvas { cursor: crosshair; }
+  .plot .tip { position: absolute; top: 8px; background: #252526; border: 1px solid #444; border-radius: 4px; padding: 4px 8px; pointer-events: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .plot .tip .time { color: #9c9c9c; }
   .pad text { fill: #ddd; font: 13px system-ui, sans-serif; text-anchor: middle; pointer-events: none; }
 </style>
 </head>
@@ -87,7 +102,8 @@
 <nav id="tabs"><button id="new-tab" title="New tab (Alt+T)" disabled>+ New tab</button>
   <span id="tools"><button id="open-topics" title="The topics, and their messages" disabled>Topics</button>
     <button id="open-gamepad" title="A gamepad that publishes /joy" disabled>Gamepad</button>
-    <button id="open-sim" title="A robot in a 2D room: /cmd_vel in, /odom, /tf and /scan out" disabled>Sim</button></span></nav>
+    <button id="open-sim" title="A robot in a 2D room: /cmd_vel in, /odom, /tf and /scan out" disabled>Sim</button>
+    <button id="open-plot" title="Numbers in messages over time" disabled>Plot</button></span></nav>
 <div id="main"><div id="terms"></div><div id="views"></div></div>
 <script src="vendor/xterm/xterm.js"></script>
 <script src="vendor/xterm/addon-fit.js"></script>

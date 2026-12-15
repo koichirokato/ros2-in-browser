@@ -170,7 +170,13 @@ await p.waitForFunction(() => Number(/x (-?[0-9.]+)/.exec([...document.querySele
 const scan = await p.evaluate(() => new Promise((resolve) => { const stop = bridge.subscribe("/scan", (m) => { stop(); resolve(m); }); }));
 if (scan.ranges.length !== 360 || !scan.ranges.some((r) => r !== null)) throw new Error("sim: /scan " + JSON.stringify(scan).slice(0, 200));
 console.log("Sim: /cmd_vel from the guest drove the robot, and /scan has 360 beams");
+// Plot: `plot` in the guest opens the panel and draws the robot's x
 await p.keyboard.press("Control+C");
+await clear();
+await run("plot /odom/pose/pose/position/x && echo @@plotted", /@@plotted/, 120000);
+await p.waitForFunction(() => /position\/x -?[0-9]/.test(document.querySelector(".plot .legend")?.textContent ?? ""), null, { timeout: 60000 });
+console.log(`Plot: ${await p.textContent(".plot .legend")}`);
+await p.click("#open-plot");
 await p.click("#open-sim");
 await b.close();
 process.exit(0);
