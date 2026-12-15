@@ -12,7 +12,7 @@ import { makePanel } from "./panels.js";
 
 const HEIGHT = 380;            // px
 const PATH_POINTS = 2000;      // per Odometry topic
-const SCAN_RATE = 10, ODOM_RATE = 20, TF_RATE = 30;
+const SCAN_RATE = 10, ODOM_RATE = 20;
 const TYPES = {
   "sensor_msgs/msg/LaserScan": "scan",
   "nav_msgs/msg/Odometry": "odom",
@@ -27,7 +27,11 @@ let threeModule = null;   // loaded on first open (vendor/three, about 2 MB)
 export async function toggle3d(bridge, container) {
   if (open) { open.close(); return; }
   open = { close: () => {} };   // (opening)
-  threeModule ??= await import("./vendor/three/three.module.js");
+  try {
+    threeModule ??= await import("./vendor/three/three.module.js");
+  } finally {
+    open = null;   // (if it failed, a click tries again)
+  }
   open = new View3d(threeModule, bridge, container);
 }
 
@@ -39,6 +43,7 @@ class View3d {
     this.layers = new Map();    // topic -> { kind, group, visible, ... }
     this.frames = new Map();    // frame id -> { obj, parent, label, line }
     this.fixed = "";            // the fixed frame chosen ("" for automatic)
+    this.errors = new Map();    // "TF" or a topic -> what failed, shown in the info line
     const view = this.view = makePanel(container, () => this.close());
     view.setTitle("3D");
     view.panel.insertAdjacentHTML("beforeend", `
@@ -73,8 +78,8 @@ class View3d {
 
     // TF; the other topics are found in the graph
     this.subscribeTf();
-    this.refresh();
-    this.timer = setInterval(() => this.refresh(), 2000);
+    this.refresh(true);
+    this.timer = setInterval(() => this.refresh(false), 2000);
     const loop = () => { if (open === this) { this.draw(); this.raf = requestAnimationFrame(loop); } };
     this.raf = requestAnimationFrame(loop);
   }
@@ -84,6 +89,7 @@ class View3d {
     cancelAnimationFrame(this.raf);
     for (const stop of this.subs.values()) stop();
     this.renderer.dispose();
+    this.renderer.forceContextLoss();   // (a browser keeps only a few WebGL contexts)
     this.view.panel.remove();
     open = null;
   }
@@ -122,16 +128,13 @@ class View3d {
   }
 
   // ---- TF ----
+  // (every /tf message is taken, without a rate: /tf's publishers each send their own frames, and a
+  // rate would keep only the newest message; /tf_static is latched)
   subscribeTf() {
-    const take = (m) => { for (const t of m.transforms ?? []) this.setTransform(t); };
-    let failed = false;
-    const onError = () => {
-      if (failed) return;
-      failed = true;
-      this.view.setInfo("no TF without ?addons=tf (tf2_msgs)");
-    };
+    const take = (m) => { this.errors.delete("TF"); for (const t of m.transforms ?? []) this.setTransform(t); };
+    const onError = (e) => this.errors.set("TF", e + (/tf2_msgs/.test(e) ? " (open the page with ?addons=tf)" : ""));
     for (const topic of ["/tf", "/tf_static"]) {
-      this.subs.set(topic, this.bridge.subscribe(topic, take, { type: "tf2_msgs/msg/TFMessage", rate: topic === "/tf" ? TF_RATE : 0, onError }));
+      this.subs.set(topic, this.bridge.subscribe(topic, take, { type: "tf2_msgs/msg/TFMessage", latched: topic === "/tf_static", onError }));
     }
   }
 
@@ -147,6 +150,7 @@ class View3d {
     obj.add(label);
     const line = new T.Line(new T.BufferGeometry().setFromPoints([new T.Vector3(), new T.Vector3()]), new T.LineBasicMaterial({ color: 0xd28e05 }));
     line.visible = false;
+    line.frustumCulled = false;   // (its points change)
     obj.add(line);
     this.tfRoot.add(obj);
     f = { obj, parent: null, line };
@@ -189,9 +193,11 @@ class View3d {
   }
 
   // ---- Topics ----
-  async refresh() {
+  // start: whether to start the bridge if it is not running (not on each refresh: the bridge does not
+  // start again by itself if it stopped soon after it started)
+  async refresh(start) {
     let topics;
-    try { topics = await this.bridge.topics(); } catch { return; }
+    try { topics = await this.bridge.topics({ start }); } catch { return; }
     if (open !== this) return;
     for (const [name, types] of topics) {
       const kind = types.map((t) => TYPES[t]).find(Boolean);
@@ -204,6 +210,7 @@ class View3d {
     const T = this.T;
     const layer = { kind, group: new T.Group(), visible: true, frame: null };
     this.layers.set(topic, layer);
+    const onError = (e) => this.errors.set(topic, e);
     // where the layer goes: under its frame's object, once the frame is known
     const place = (frameId) => {
       const id = (frameId || "").replace(/^\//, "");
@@ -214,6 +221,7 @@ class View3d {
     if (kind === "scan") {
       const geo = new T.BufferGeometry();
       const pts = new T.Points(geo, new T.PointsMaterial({ color: COLORS.scan, size: 3, sizeAttenuation: false }));
+      pts.frustumCulled = false;   // (its points change)
       layer.group.add(pts);
       this.subs.set(topic, this.bridge.subscribe(topic, (m) => {
         place(m.header?.frame_id);
@@ -224,7 +232,7 @@ class View3d {
           xyz.push(r * Math.cos(a), r * Math.sin(a), 0);
         });
         geo.setAttribute("position", new T.Float32BufferAttribute(xyz, 3));
-      }, { type, rate: SCAN_RATE }));
+      }, { type, rate: SCAN_RATE, onError }));
     } else if (kind === "odom") {
       const positions = new Float32Array(PATH_POINTS * 3);
       const geo = new T.BufferGeometry();
@@ -245,14 +253,14 @@ class View3d {
         geo.setDrawRange(0, n);
         geo.attributes.position.needsUpdate = true;
         geo.computeBoundingSphere();
-      }, { type, rate: ODOM_RATE }));
+      }, { type, rate: ODOM_RATE, onError }));
     } else {
       // markers: each (ns, id) is an object under its own frame
       layer.markers = new Map();
       const take = (mk) => this.marker(layer, mk);
       this.subs.set(topic, this.bridge.subscribe(topic, (m) => {
         if (kind === "markers") (m.markers ?? []).forEach(take); else take(m);
-      }, { type }));
+      }, { type, onError }));
       this.tfRoot.add(layer.group);
     }
     // a box to hide it
@@ -267,7 +275,7 @@ class View3d {
   marker(layer, m) {
     const T = this.T, key = `${m.ns}/${m.id}`;
     const old = layer.markers.get(key);
-    const remove = (o) => { o.removeFromParent(); o.traverse((c) => { c.geometry?.dispose(); c.material?.dispose?.(); }); };
+    const remove = (o) => { o.removeFromParent(); o.traverse((c) => { c.geometry?.dispose(); c.material?.map?.dispose(); c.material?.dispose?.(); }); };
     if (m.action === 3) { for (const o of layer.markers.values()) remove(o); layer.markers.clear(); return; }
     if (old) { remove(old); layer.markers.delete(key); }
     if (m.action === 2) return;
@@ -278,14 +286,22 @@ class View3d {
     const pts = (m.points ?? []).map((p) => new T.Vector3(p.x ?? 0, p.y ?? 0, p.z ?? 0));
     let o;
     switch (m.type) {
-      case 0: {   // ARROW: along x, scale.x long
+      case 0: {   // ARROW: along x, scale.x long, scale.y and z its width and height; or, with two
+        // points, from the first to the second, scale.x the shaft's diameter, y the head's and z its length
+        const two = pts.length === 2;
+        const len = two ? pts[0].distanceTo(pts[1]) : s.x || 1;
+        const r = (two ? s.x || 0.05 : s.y || 0.1) / 2, headR = (two ? s.y || 0.1 : s.z || 0.2) / 2;
+        const headLen = two ? Math.min(s.z || len * 0.23, len) : len * 0.23;
         o = new T.Group();
-        const len = s.x || 1, r = (s.y || 0.1) / 2;
-        const shaft = new T.Mesh(new T.CylinderGeometry(r, r, len * 0.77, 16), mat);
-        shaft.rotation.z = -Math.PI / 2; shaft.position.x = len * 0.385;
-        const head = new T.Mesh(new T.ConeGeometry((s.z || 0.2) / 2, len * 0.23, 16), mat);
-        head.rotation.z = -Math.PI / 2; head.position.x = len * 0.885;
+        const shaft = new T.Mesh(new T.CylinderGeometry(r, r, len - headLen, 16), mat);
+        shaft.rotation.z = -Math.PI / 2; shaft.position.x = (len - headLen) / 2;
+        const head = new T.Mesh(new T.ConeGeometry(headR, headLen, 16), mat);
+        head.rotation.z = -Math.PI / 2; head.position.x = len - headLen / 2;
         o.add(shaft, head);
+        if (two && len > 0) {
+          o.position.copy(pts[0]);
+          o.quaternion.setFromUnitVectors(new T.Vector3(1, 0, 0), pts[1].clone().sub(pts[0]).normalize());
+        }
         break;
       }
       case 1: o = new T.Mesh(new T.BoxGeometry(s.x || 1, s.y || 1, s.z || 1), mat); break;            // CUBE
@@ -352,9 +368,8 @@ class View3d {
     this.world.updateMatrixWorld(true);   // the frames' matrixWorld, relative to tfRoot
     if (fixed) this.world.matrix.copy(this.frames.get(fixed).obj.matrixWorld.clone().invert());
     if (this.select.value === "" && fixed) this.select.options[0].textContent = `(auto: ${fixed})`;
-    if (this.frames.size && !this.view.panel.querySelector(".info").textContent.startsWith("no TF")) {
-      this.view.setInfo(`${this.frames.size} frames · fixed ${fixed}`);
-    }
+    this.view.setInfo(this.errors.size ? [...this.errors].map(([k, e]) => `${k}: ${e}`).join(" · ")
+      : this.frames.size ? `${this.frames.size} frames · fixed ${fixed}` : "");
     // the camera
     const o = this.orbit;
     this.camera.position.set(

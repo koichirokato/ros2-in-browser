@@ -83,9 +83,9 @@ export function toggleTopics(bridge, container, { onField } = {}) {
     echoes.set(name, { box, stop });
   }
 
-  async function refresh() {
+  async function refresh(start = false) {
     try {
-      const topics = await bridge.topics();
+      const topics = await bridge.topics({ start });
       if (open !== me) return;
       view.setInfo(`${topics.length} topics`);
       const seen = new Set();
@@ -120,5 +120,5 @@ export function toggleTopics(bridge, container, { onField } = {}) {
     }
     if (open === me) timer = setTimeout(refresh, 2000);
   }
-  refresh();
+  refresh(true);
 }
