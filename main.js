@@ -20,6 +20,37 @@ import { toggle3d } from "./view3d.js";
 
 // Add-on name -> its image (build.sh fills this in)
 const ADDONS = {};
+
+// /etc/profile.d/ros.sh, which shells source (login shells, and others through bash.bashrc).
+// setup.bash takes about 4 s, as it runs Python to put the environment together, so the first shell
+// to source this (the console's, at boot) saves what setup.bash adds to the environment in
+// /run/ros-env/env.sh, and the shells after it (new tabs, the bridge) source that instead. /run is
+// empty at each boot, and the images and add-ons do not change while the guest runs.
+// A variable that setup.bash prepends to (PATH) is saved as a prepend, as shells start with their own;
+// the functions and completions it defines (ros2's tab completion) are saved too.
+const ROS_SH = `export PATH=/opt/rosenv/bin:$PATH ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+export TERMINFO_DIRS=/usr/local/share/terminfo-hex/etc/terminfo:/usr/local/share/terminfo-hex/lib/terminfo:/usr/local/share/terminfo-hex/usr/share/terminfo
+if [ ! -s /run/ros-env/env.sh ] && ros_env_tmp=$(mktemp /run/ros-env/env.XXXXXX 2>/dev/null); then
+  if (
+    declare -A old
+    while IFS= read -r -d '' kv; do old[\${kv%%=*}]=\${kv#*=}; done < <(env -0)
+    funcs=$(declare -F) comps=$(complete -p)
+    . /opt/rosenv/setup.bash >/dev/null || exit 1
+    # the functions and completions it adds (ros2's tab completion)
+    for f in $(comm -13 <(echo "$funcs" | sort) <(declare -F | sort) | cut -d' ' -f3); do declare -f "$f"; done
+    comm -13 <(echo "$comps" | sort) <(complete -p | sort)
+    while IFS= read -r -d '' kv; do
+      n=\${kv%%=*} v=\${kv#*=}
+      [ "$n" != _ ] && [ "\${old[$n]-unset}" != "$v" ] || continue
+      o=\${old[$n]-}
+      if [ -n "$o" ] && [ "\${v%:"$o"}" != "$v" ]; then printf 'export %s=%q:"$%s"\\n' "$n" "\${v%:"$o"}" "$n"
+      else printf 'export %s=%q\\n' "$n" "$v"; fi
+    done < <(env -0)
+  ) > "$ros_env_tmp" && chmod 644 "$ros_env_tmp"; then mv -f "$ros_env_tmp" /run/ros-env/env.sh; else rm -f "$ros_env_tmp"; fi
+fi
+unset ros_env_tmp
+if [ -s /run/ros-env/env.sh ]; then . /run/ros-env/env.sh; else . /opt/rosenv/setup.bash; fi
+`;
 // The kernel takes 16 disks: the Debian image, ros.erofs and the add-ons
 const MAX_ADDONS = 14;
 
@@ -145,13 +176,12 @@ if (globalThis.waitingForServiceWorker) {
     // (ros-exclude.txt); it names directories by the first letter in hex (78/xterm), Debian by the letter (x/xterm)
     "for src in /etc/terminfo /lib/terminfo /usr/share/terminfo; do dst=/usr/local/share/terminfo-hex$src; mkdir -p $dst;" +
       " for d in $src/?; do [ ! -d \"$d\" ] || ln -sfn \"$d\" $dst/$(printf %x \"'${d##*/}\"); done; done",
-    // new shells source the ROS 2 environment
-    "printf '%s\\n' 'export PATH=/opt/rosenv/bin:$PATH ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST'" +
-      " 'export TERMINFO_DIRS=/usr/local/share/terminfo-hex/etc/terminfo:/usr/local/share/terminfo-hex/lib/terminfo:/usr/local/share/terminfo-hex/usr/share/terminfo'" +
-      " '. /opt/rosenv/setup.bash' > /etc/profile.d/ros.sh",
+    // new shells source the ROS 2 environment (ROS_SH), and the first one saves it in /run/ros-env
+    "install -d -m 1777 /run/ros-env",
+    "cat > /etc/profile.d/ros.sh",
     "echo '. /etc/profile.d/ros.sh' >> /etc/bash.bashrc",
   ].join(" && ");
-  const r = await vm.exec("sh", ["-c", setup], { user: "root" });
+  const r = await vm.exec("sh", ["-c", setup], { user: "root", input: ROS_SH });
   if (r.exitCode !== 0) throw new Error(`mounting ROS 2 failed (${r.exitCode}): ${r.stderr}`);
   // The guest's programs for the page: show_image [TOPIC] shows an image topic in a panel (viewer.js),
   // browser_bridge publishes and subscribes for the panels (bridge.js)

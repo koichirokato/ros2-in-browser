@@ -79,7 +79,7 @@ The topics of those types are found in the graph, each with a box to hide it. Ev
 
 ![The Sim robot and a marker cube in the 3D panel](docs/view3d.gif)
 
-The panels go through `browser_bridge`, a guest program (rclpy) that the page starts on pipes when a panel first needs it (it takes 10 to 15 s), and that publishes and subscribes for them. From JavaScript, with `bridge.js`:
+The panels go through `browser_bridge`, a guest program (rclpy) that the page starts on pipes when a panel first needs it (it takes about 5 s), and that publishes and subscribes for them. From JavaScript, with `bridge.js`:
 
 ```js
 const stop = bridge.subscribe("/chatter", (msg) => console.log(msg.data));   // the type is looked up
@@ -142,6 +142,7 @@ With `?addons=camera` and Chromium's fake camera, from a local server:
 - **Read 1 MiB per request** (`chunkSize`).
 - **Pack the files that are read first, and fetch them ahead.** mkfs.erofs writes a file's data where it first meets the file, so `build.sh` adds `.hot/`, hard links to the files in [`scripts/ros-hot.txt`](scripts/ros-hot.txt), which sorts before every other directory (it stays in the image as `/opt/rosenv/.hot`). With `-Eall-fragments` all file data is one compressed stream in that order, so the hot files are one range near the start of the image. [`scripts/prefetch-header.py`](scripts/prefetch-header.py) writes unkernel's distro header into the image's first bytes (erofs leaves them unused): the metadata is fetched when the page opens, and the hot range in the background once the guest reads in it. The C++ talker's first run downloads 40 MB instead of 76 MB, and the Python demos nothing more.
 - **Keep the images in the browser.** The service worker answers the Range requests for `*.erofs` from the Cache API, in 1 MiB chunks, and caches the chunks it fetches.
+- **Source `setup.bash` once.** It takes about 4 s, as it runs Python to put the environment together, and every new shell sourced it: each new tab, and the bridge. The first shell (the console's, at boot) saves what it adds to the environment, with ros2's tab completion, in `/run/ros-env/env.sh` (`ROS_SH` in `main.js`), and the shells after it source that. A new tab's shell starts in 0.1 s instead of 4 s, and the bridge in about 5 s instead of 10.
 - **Compress with lzma, with a small dictionary.** With the default dictionary (up to 8 MiB) unkernel's kernel cannot mount the image (`Cannot allocate memory`: it cannot allocate the dictionary in one piece). A 256 KiB dictionary (`-zlzma,level=109,dictsize=262144 -C262144`) mounts. Compared with lz4hc (239 MB), the image is 96 MB, so less is downloaded; the first C++ talker is 2 to 3 s slower (decompression), while the second one (8.7 s → 5.1 s) and the first Python talker (16.8 s → 9.9 s) are faster.
 
 ## Add-ons
