@@ -47,6 +47,18 @@ It drives only while A is held, a dead man's switch: up is forward (`linear.x`, 
 
 ![teleop_twist_joy and ros2 topic echo /cmd_vel on the console, and the Gamepad panel](docs/gamepad.gif)
 
+**Sim** is a robot in a 2D room, simulated and drawn on the page, for what reads `/cmd_vel` to drive and sensors to look at. It drives as `/cmd_vel` says (`linear.x` and `angular.z`, a differential drive), stops at walls and when `/cmd_vel` has been quiet for half a second, and publishes:
+
+| Topic | Type | |
+| --- | --- | --- |
+| `/odom` | `nav_msgs/Odometry` | `odom` → `base_link`, 20 a second |
+| `/tf` | `tf2_msgs/TFMessage` | the same transform, 20 a second; with `?addons=tf`, which has `tf2_msgs` |
+| `/scan` | `sensor_msgs/LaserScan` | frame `base_link`, 360 beams a turn from straight behind, counterclockwise, 0.12 to 8 m, 10 a second |
+
+The robot starts at `odom`'s origin facing +x (right, the red line; +y is up, the green one). Double-click the room to put it back. With the Gamepad panel and teleop_twist_joy (`?addons=teleop`, above), the left stick drives it; with `?addons=tf`, `tf2_echo` follows it:
+
+![tf2_echo odom base_link on the console, the robot driven with the Gamepad panel](docs/sim.gif)
+
 The panels go through `browser_bridge`, a guest program (rclpy) that the page starts on pipes when a panel first needs it (it takes 10 to 15 s), and that publishes and subscribes for them. From JavaScript, with `bridge.js`:
 
 ```js
@@ -71,7 +83,7 @@ Known limitations: [docs/limitations.md](docs/limitations.md).
 | `sw.js` | Service worker: adds COOP / COEP headers, and keeps what was fetched of the images |
 | `viewer.js`, `guest/show_image` | The image panels: `show_image` sends an image topic's frames over vsock (port 5100) and `viewer.js` draws them |
 | `bridge.js`, `guest/browser_bridge` | The bridge: the page publishes and subscribes to topics through a guest program (rclpy), as JSON lines on its stdin and stdout |
-| `panels.js`, `topics.js`, `gamepad.js` | The panels, in a column at the right of the terminals (which narrow while one is open): Topics, Gamepad |
+| `panels.js`, `topics.js`, `gamepad.js`, `sim.js` | The panels, in a column at the right of the terminals (which narrow while one is open): Topics, Gamepad, Sim |
 | `main.js` | Boots the kernel in a worker with the browser's camera (`createCamera()`), attaches `ros.erofs` as `/dev/wdb` (and the add-ons after it) and mounts it at `/opt/rosenv`; each new tab is a shell on its own pty (`vm.spawn`) |
 
 - The disks are read lazily with HTTP Range requests: only what is used is downloaded. The page is ready in about 1.5 s.

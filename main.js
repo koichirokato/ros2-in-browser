@@ -7,13 +7,14 @@
 // build.sh replaces the images' names with their hashed ones (ros.<hash>.erofs) and fills in ADDONS.
 // The browser's camera is the guest's /dev/video0, and show_image (guest/show_image) shows an image
 // topic in a panel on the page (viewer.js).
-// The panels' buttons (Topics, Gamepad, ...) talk to ROS 2 through guest/browser_bridge (bridge.js).
+// The panels' buttons (Topics, Gamepad, Sim, ...) talk to ROS 2 through guest/browser_bridge (bridge.js).
 // The first tab is the guest's console; each new tab is a shell on its own pty (vm.spawn).
 import { createKernel, createCamera } from "./vendor/unkernel/web.mjs";
 import { serveImages } from "./viewer.js";
 import { Bridge } from "./bridge.js";
 import { toggleTopics } from "./topics.js";
 import { toggleGamepad } from "./gamepad.js";
+import { toggleSim } from "./sim.js";
 
 // Add-on name -> its image (build.sh fills this in)
 const ADDONS = {};
@@ -170,6 +171,7 @@ if (globalThis.waitingForServiceWorker) {
   };
   tool("open-topics", () => toggleTopics(bridge, views));
   tool("open-gamepad", () => toggleGamepad(bridge, views));
+  tool("open-sim", () => toggleSim(bridge, views));
   // The shell that is already running sources the ROS 2 environment too
   vm.write(". /etc/profile.d/ros.sh; clear; echo \"ROS_DISTRO=$ROS_DISTRO\"\n");
 

@@ -161,5 +161,16 @@ await p.click("#open-gamepad");
 await p.click(".pane.active");
 await p.keyboard.press("Control+C");
 await p.keyboard.type("kill %1\n");
+// The Sim panel: /cmd_vel from the guest drives the robot, and its /scan sees the room
+await clear();
+await p.click("#open-sim");
+await p.click(".pane.active");
+await p.keyboard.type("ros2 topic pub -r 10 /cmd_vel geometry_msgs/msg/Twist '{linear: {x: 0.5}}'\n");
+await p.waitForFunction(() => Number(/x (-?[0-9.]+)/.exec([...document.querySelectorAll(".view .title")].find((t) => t.textContent === "Sim")?.nextElementSibling.textContent ?? "")?.[1]) > 0.5, null, { timeout: 300000 });
+const scan = await p.evaluate(() => new Promise((resolve) => { const stop = bridge.subscribe("/scan", (m) => { stop(); resolve(m); }); }));
+if (scan.ranges.length !== 360 || !scan.ranges.some((r) => r !== null)) throw new Error("sim: /scan " + JSON.stringify(scan).slice(0, 200));
+console.log("Sim: /cmd_vel from the guest drove the robot, and /scan has 360 beams");
+await p.keyboard.press("Control+C");
+await p.click("#open-sim");
 await b.close();
 process.exit(0);
