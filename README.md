@@ -83,7 +83,7 @@ Known limitations: [docs/limitations.md](docs/limitations.md).
 | `sw.js` | Service worker: adds COOP / COEP headers, and keeps what was fetched of the images |
 | `viewer.js`, `guest/show_image` | The image panels: `show_image` sends an image topic's frames over vsock (port 5100) and `viewer.js` draws them |
 | `bridge.js`, `guest/browser_bridge` | The bridge: the page publishes and subscribes to topics through a guest program (rclpy), as JSON lines on its stdin and stdout |
-| `panels.js`, `topics.js`, `gamepad.js`, `sim.js` | The panels over the terminals: Topics, Gamepad, Sim |
+| `panels.js`, `topics.js`, `gamepad.js`, `sim.js` | The panels, in a column at the right of the terminals (which narrow while one is open): Topics, Gamepad, Sim |
 | `main.js` | Boots the kernel in a worker with the browser's camera (`createCamera()`), attaches `ros.erofs` as `/dev/wdb` (and the add-ons after it) and mounts it at `/opt/rosenv`; each new tab is a shell on its own pty (`vm.spawn`) |
 
 - The disks are read lazily with HTTP Range requests: only what is used is downloaded. The page is ready in about 1.5 s.
