@@ -57,7 +57,7 @@ export function toggleTopics(bridge, container, { onField } = {}) {
     open = null;
   };
   const view = makePanel(container, close);
-  open = { close };
+  const me = open = { close };   // (open is another panel's once this one is closed and Topics opened again)
   view.setTitle("Topics");
   view.setInfo("starting the bridge…");
   const list = document.createElement("div");
@@ -86,7 +86,7 @@ export function toggleTopics(bridge, container, { onField } = {}) {
   async function refresh() {
     try {
       const topics = await bridge.topics();
-      if (!open) return;
+      if (open !== me) return;
       view.setInfo(`${topics.length} topics`);
       const seen = new Set();
       let prev = null;
@@ -118,7 +118,7 @@ export function toggleTopics(bridge, container, { onField } = {}) {
     } catch (e) {
       view.setInfo(String(e.message ?? e));
     }
-    if (open) timer = setTimeout(refresh, 2000);
+    if (open === me) timer = setTimeout(refresh, 2000);
   }
   refresh();
 }

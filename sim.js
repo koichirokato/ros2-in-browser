@@ -117,7 +117,7 @@ export function toggleSim(bridge, container) {
     tfPub.publish({ transforms: [{ header, child_frame_id: "base_link", transform: { translation: { x: robot.x, y: robot.y }, rotation: q } }] });
   }, 1000 / ODOM_RATE));
 
-  // /scan: counterclockwise from straight ahead, as REP 103 has it; inf where nothing is in range
+  // /scan: counterclockwise (REP 103) from straight behind (angle_min -π); inf where nothing is in range
   const inc = 2 * Math.PI / SCAN.beams;
   timers.push(setInterval(() => {
     ranges = [];

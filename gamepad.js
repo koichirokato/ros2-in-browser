@@ -51,6 +51,7 @@ export function toggleGamepad(bridge, container) {
     clearInterval(timer);
     cancelAnimationFrame(raf);
     joy.close();
+    document.removeEventListener("visibilitychange", onHidden);
     view.panel.remove();
     open = null;
   };
@@ -100,6 +101,7 @@ export function toggleGamepad(bridge, container) {
     const release = (e) => { if (s.pointer === e.pointerId) { s.pointer = null; setStick(i, 0, 0); } };
     s.g.addEventListener("pointerup", release);
     s.g.addEventListener("pointercancel", release);
+    s.g.addEventListener("lostpointercapture", release);
   }
   for (const el of svg.querySelectorAll(".btn")) {
     const b = +el.dataset.b;
@@ -125,7 +127,15 @@ export function toggleGamepad(bridge, container) {
     if (e.code === "Space") buttons[0] = 0;
     else if (keys.delete(e.code)) keysToStick();
   });
-  view.panel.addEventListener("blur", () => { keys.clear(); keysToStick(); buttons[0] = 0; });
+  // let go of everything when the panel loses the focus or the page is hidden
+  const letGo = () => {
+    for (const [i, s] of sticks.entries()) if (s.pointer !== null) { s.pointer = null; setStick(i, 0, 0); }
+    keys.clear(); keysToStick();
+    buttons.fill(0);
+  };
+  view.panel.addEventListener("blur", letGo);
+  const onHidden = () => { if (document.hidden) letGo(); };
+  document.addEventListener("visibilitychange", onHidden);
 
   // The real gamepad, if one is connected: the first with the standard mapping, or the first
   const readPad = () => {

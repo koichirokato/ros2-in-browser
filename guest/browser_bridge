@@ -176,7 +176,11 @@ class Bridge(Node):
         for sid, req in list(self.waiting.items()):
             if dict(self.get_topic_names_and_types()).get(req["topic"]):
                 del self.waiting[sid]
-                self.op_subscribe(req)
+                try:
+                    self.op_subscribe(req)
+                except Exception as e:   # as in handle_requests
+                    self.subs.pop(sid, None)
+                    send({"op": "error", "id": sid, "error": f"{type(e).__name__}: {e}"})
 
     def op_unsubscribe(self, req: dict) -> None:
         self.waiting.pop(req["id"], None)
