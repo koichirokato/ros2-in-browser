@@ -1,8 +1,9 @@
 // The Gamepad panel: a gamepad drawn on the page, which publishes /joy (sensor_msgs/Joy) through the
 // bridge (bridge.js), as the joy package's game_controller_node does for a real one. Drag its sticks
 // with the mouse or a finger (one finger a stick), press its buttons, or, while the panel has the
-// focus, use W A S D or the arrow keys for the left stick and Space for A. A real gamepad (the
-// Gamepad API) is used when one is connected, and the drawing follows it.
+// focus, use W A S D or the arrow keys for the left stick and Space for A. While the left stick is
+// moved so, A is held too (see pressed()). A real gamepad (the Gamepad API) is used when one is
+// connected, and the drawing follows it.
 //
 // /joy has game_controller_node's layout (the joy package's README), so that what reads /joy, such as
 // teleop_twist_joy (?addons=teleop), works as with a real gamepad: axes [left X, left Y, right X,
@@ -148,6 +149,15 @@ export function toggleGamepad(bridge, container) {
     axes[5] = -(gp.buttons[7]?.value ?? 0);
   };
 
+  // The buttons as published: while the drawn left stick is moved (dragged, or with the keys), A is
+  // held too, as a dead man's switch (teleop_twist_joy's enable button, -p enable_button:=0): a mouse
+  // cannot drag and hold A at once, and letting go stops the robot. A real gamepad's are its own.
+  const pressed = () => {
+    const b = [...buttons];
+    if (pad === null && (sticks[0].pointer !== null || keys.size)) b[0] = 1;
+    return b;
+  };
+
   // Draw it as it is
   const draw = () => {
     readPad();
@@ -157,15 +167,17 @@ export function toggleGamepad(bridge, container) {
       s.knob.setAttribute("cy", +s.well.getAttribute("cy") - axes[2 * i + 1] * r);
       s.g.classList.toggle("on", axes[2 * i] !== 0 || axes[2 * i + 1] !== 0);
     }
-    for (const el of svg.querySelectorAll(".btn")) el.classList.toggle("on", buttons[+el.dataset.b] === 1);
+    const b = pressed();
+    for (const el of svg.querySelectorAll(".btn")) el.classList.toggle("on", b[+el.dataset.b] === 1);
     raf = requestAnimationFrame(draw);
   };
   raf = requestAnimationFrame(draw);
 
   const fmt = (v) => (v >= 0 ? "+" : "") + v.toFixed(2);
   timer = setInterval(() => {
-    joy.publish({ header: { stamp: "now", frame_id: "joy" }, axes: [...axes], buttons: [...buttons] });
-    const held = BUTTONS.filter((_, i) => buttons[i]).join(" ");
+    const b = pressed();
+    joy.publish({ header: { stamp: "now", frame_id: "joy" }, axes: [...axes], buttons: b });
+    const held = BUTTONS.filter((_, i) => b[i]).join(" ");
     view.setInfo(`/joy · left ${fmt(axes[0])} ${fmt(axes[1])}` + (held ? ` · ${held}` : "") +
       (pad ? ` · ${pad.replace(/\s*\(.*$/, "")}` : " · drag, or W A S D and Space"));
   }, 1000 / RATE);

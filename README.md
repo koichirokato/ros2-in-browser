@@ -37,13 +37,13 @@ The buttons at the right of the tabs open panels that work with ROS 2 from the p
 
 **Gamepad** draws a gamepad that publishes `/joy` (`sensor_msgs/Joy`), as the joy package does for a real one, so no gamepad is needed: drag its sticks with the mouse or a finger, press its buttons, or, while the panel has the focus, use W A S D or the arrow keys for the left stick and Space for A. When a real gamepad is connected (the browser's Gamepad API), it is used instead, and the drawing follows it.
 
-`/joy` has the layout of joy's `game_controller_node`, 20 a second: `axes` are the left stick's X and Y, the right stick's X and Y (positive left and up), then the left and right triggers (0 released, -1 pressed); `buttons` are A, B, X, Y, Back, Guide, Start, the sticks' buttons, LB, RB, then the D-pad's up, down, left and right (and 6 more a gamepad may have). So what reads `/joy` works as with a real gamepad. To drive with it, turn `/joy` into `/cmd_vel` with [teleop_twist_joy](https://github.com/ros2/teleop_twist_joy), in the `teleop` add-on (`?addons=teleop`). Its defaults are for an older layout, so name the left stick's axes; and as a mouse holds one thing at a time, have it drive without an enable button held:
+`/joy` has the layout of joy's `game_controller_node`, 20 a second: `axes` are the left stick's X and Y, the right stick's X and Y (positive left and up), then the left and right triggers (0 released, -1 pressed); `buttons` are A, B, X, Y, Back, Guide, Start, the sticks' buttons, LB, RB, then the D-pad's up, down, left and right (and 6 more a gamepad may have). So what reads `/joy` works as with a real gamepad. To drive with it, turn `/joy` into `/cmd_vel` with [teleop_twist_joy](https://github.com/ros2/teleop_twist_joy), in the `teleop` add-on (`?addons=teleop`). Its defaults are for an older layout, so name the enable button (A) and the left stick's axes:
 
 ```sh
-ros2 run teleop_twist_joy teleop_node --ros-args -p require_enable_button:=false -p axis_linear.x:=1 -p axis_angular.yaw:=0
+ros2 run teleop_twist_joy teleop_node --ros-args -p enable_button:=0 -p axis_linear.x:=1 -p axis_angular.yaw:=0
 ```
 
-Up is forward (`linear.x`, 0.5 m/s at most) and left a left turn (`angular.z`, 0.5 rad/s). For a dead man's switch as on a real robot, use `-p enable_button:=0` instead of `require_enable_button:=false`: it then drives only while A is held (Space, with the stick dragged by the mouse; or a second finger on a touch screen).
+It drives only while A is held, a dead man's switch: up is forward (`linear.x`, 0.5 m/s at most) and left a left turn (`angular.z`, 0.5 rad/s). A mouse cannot drag the stick and hold A at once, so the drawn gamepad holds A while its left stick is dragged (or moved with the keys); let go, and the robot stops. With a real gamepad, hold A yourself.
 
 ![teleop_twist_joy and ros2 topic echo /cmd_vel on the console, and the Gamepad panel](docs/gamepad.gif)
 
