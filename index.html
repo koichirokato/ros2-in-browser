@@ -63,6 +63,19 @@
   .topics .echo .sub { margin-left: 12px; }
   .topics .echo .num { color: #b5cea8; }
   .topics .echo .more { color: #888; }
+  .view:focus { outline: 1px solid #9cdcfe; }
+  .pad { display: block; width: 100%; touch-action: none; user-select: none; -webkit-user-select: none; }
+  .pad .shell { fill: #3a3a3a; }
+  .pad .well { fill: #1e1e1e; }
+  .pad .knob { fill: #6a6a6a; stroke: #888; stroke-width: 1.5; }
+  .pad .dpad-center { fill: #4a4a4a; }
+  .pad .stick { cursor: grab; }
+  .pad .stick.on .knob { fill: #9cdcfe; }
+  .pad .btn { fill: #4a4a4a; cursor: pointer; }
+  .pad .btn.shoulder { fill: #2e2e2e; }
+  .pad .btn.on { fill: #9cdcfe; }
+  .pad .btn.on + text { fill: #1e1e1e; }
+  .pad text { fill: #ddd; font: 13px system-ui, sans-serif; text-anchor: middle; pointer-events: none; }
 </style>
 </head>
 <body>
@@ -72,7 +85,8 @@
   <span>Try: <code>ros2 run demo_nodes_cpp talker</code> here and <code>ros2 run demo_nodes_py listener</code> in a new tab; for your camera, open <a href="?addons=camera">?addons=camera</a>, run <code>ros2 run v4l2_camera v4l2_camera_node</code> and <code>show_image</code> in a new tab</span>
 </header>
 <nav id="tabs"><button id="new-tab" title="New tab (Alt+T)" disabled>+ New tab</button>
-  <span id="tools"><button id="open-topics" title="The topics, and their messages" disabled>Topics</button></span></nav>
+  <span id="tools"><button id="open-topics" title="The topics, and their messages" disabled>Topics</button>
+    <button id="open-gamepad" title="A gamepad that publishes /joy" disabled>Gamepad</button></span></nav>
 <div id="main"><div id="terms"></div><div id="views"></div></div>
 <script src="vendor/xterm/xterm.js"></script>
 <script src="vendor/xterm/addon-fit.js"></script>

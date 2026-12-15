@@ -12,7 +12,7 @@ To run several nodes in one terminal, tmux is in the image too: here `tmux`, `Ct
 
 ![A talker and a listener side by side in tmux](docs/tmux.gif)
 
-More packages come as add-ons, chosen in the URL: `?addons=tf` adds tf2 and robot_state_publisher, `?addons=camera` v4l2_camera (see [Add-ons](#add-ons)).
+More packages come as add-ons, chosen in the URL: `?addons=tf` adds tf2 and robot_state_publisher, `?addons=camera` v4l2_camera, `?addons=teleop` teleop_twist_joy (see [Add-ons](#add-ons)).
 
 ### Camera
 
@@ -34,6 +34,18 @@ The browser asks for the camera only when a program starts streaming from `/dev/
 The buttons at the right of the tabs open panels that work with ROS 2 from the page. **Topics** lists the topics in the graph with their types; click one to see its latest message, as `ros2 topic echo` prints it (5 a second at most).
 
 ![A talker on the console, its topic in the Topics panel](docs/topics.gif)
+
+**Gamepad** draws a gamepad that publishes `/joy` (`sensor_msgs/Joy`), as the joy package does for a real one, so no gamepad is needed: drag its sticks with the mouse or a finger, press its buttons, or, while the panel has the focus, use W A S D or the arrow keys for the left stick and Space for A. When a real gamepad is connected (the browser's Gamepad API), it is used instead, and the drawing follows it.
+
+`/joy` has the layout of joy's `game_controller_node`, 20 a second: `axes` are the left stick's X and Y, the right stick's X and Y (positive left and up), then the left and right triggers (0 released, -1 pressed); `buttons` are A, B, X, Y, Back, Guide, Start, the sticks' buttons, LB, RB, then the D-pad's up, down, left and right (and 6 more a gamepad may have). So what reads `/joy` works as with a real gamepad. To drive with it, turn `/joy` into `/cmd_vel` with [teleop_twist_joy](https://github.com/ros2/teleop_twist_joy), in the `teleop` add-on (`?addons=teleop`). Its defaults are for an older layout, so name the enable button (A) and the left stick's axes:
+
+```sh
+ros2 run teleop_twist_joy teleop_node --ros-args -p enable_button:=0 -p axis_linear.x:=1 -p axis_angular.yaw:=0
+```
+
+It drives only while A is held, a dead man's switch: up is forward (`linear.x`, 0.5 m/s at most) and left a left turn (`angular.z`, 0.5 rad/s). A mouse cannot drag the stick and hold A at once, so the drawn gamepad holds A while its left stick is dragged (or moved with the keys); let go, and the robot stops. With a real gamepad, hold A yourself.
+
+![teleop_twist_joy and ros2 topic echo /cmd_vel on the console, and the Gamepad panel](docs/gamepad.gif)
 
 The panels go through `browser_bridge`, a guest program (rclpy) that the page starts on pipes when a panel first needs it (it takes 10 to 15 s), and that publishes and subscribes for them. From JavaScript, with `bridge.js`:
 
@@ -59,7 +71,7 @@ Known limitations: [docs/limitations.md](docs/limitations.md).
 | `sw.js` | Service worker: adds COOP / COEP headers, and keeps what was fetched of the images |
 | `viewer.js`, `guest/show_image` | The image panels: `show_image` sends an image topic's frames over vsock (port 5100) and `viewer.js` draws them |
 | `bridge.js`, `guest/browser_bridge` | The bridge: the page publishes and subscribes to topics through a guest program (rclpy), as JSON lines on its stdin and stdout |
-| `panels.js`, `topics.js` | The panels, in a column at the right of the terminals (which narrow while one is open), and the Topics panel |
+| `panels.js`, `topics.js`, `gamepad.js` | The panels, in a column at the right of the terminals (which narrow while one is open): Topics, Gamepad |
 | `main.js` | Boots the kernel in a worker with the browser's camera (`createCamera()`), attaches `ros.erofs` as `/dev/wdb` (and the add-ons after it) and mounts it at `/opt/rosenv`; each new tab is a shell on its own pty (`vm.spawn`) |
 
 - The disks are read lazily with HTTP Range requests: only what is used is downloaded. The page is ready in about 1.5 s.
@@ -112,6 +124,7 @@ https://<the page>/?addons=tf
 | --- | --- | --- |
 | `tf` | `tf2_ros` (`static_transform_publisher`, `tf2_echo`, `tf2_monitor`), `robot_state_publisher` | 1.2 MB |
 | `camera` | `v4l2_camera` (`v4l2_camera_node`), and of OpenCV the libraries it links | 23 MB |
+| `teleop` | `teleop_twist_joy` (`teleop_node`: `/joy` to `/cmd_vel`) | 0.6 MB |
 
 ```sh
 ros2 run tf2_ros static_transform_publisher --x 1 --frame-id map --child-frame-id base_link &
