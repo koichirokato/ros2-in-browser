@@ -69,6 +69,16 @@ Hover for the values at a time, and click the plot to pause it; × in the legend
 
 ![plot in a terminal, the Sim robot driven in a circle by ros2 topic pub](docs/plot.gif)
 
+**3D** shows in 3D what RViz would, drawn with [three.js](https://threejs.org/) (WebGL):
+
+- TF (`/tf`, `/tf_static`; with `?addons=tf`, which has `tf2_msgs`): each frame's axes (x red, y green, z blue) and name, and a line to its parent
+- `sensor_msgs/LaserScan`: the points; `nav_msgs/Odometry`: the path
+- `visualization_msgs/Marker` and `MarkerArray`: cubes, spheres, cylinders, arrows, lines, points and text (not meshes or triangle lists)
+
+The topics of those types are found in the graph, each with a box to hide it. Everything is drawn in the fixed frame, chosen in the panel (`map`, `odom` or the first root by default). Drag to turn the view, Shift-drag or right-drag to move it, and use the wheel to zoom. three.js (about 2 MB) is fetched when the panel first opens.
+
+![The Sim robot and a marker cube in the 3D panel](docs/view3d.gif)
+
 The panels go through `browser_bridge`, a guest program (rclpy) that the page starts on pipes when a panel first needs it (it takes 10 to 15 s), and that publishes and subscribes for them. From JavaScript, with `bridge.js`:
 
 ```js
@@ -93,7 +103,7 @@ Known limitations: [docs/limitations.md](docs/limitations.md).
 | `sw.js` | Service worker: adds COOP / COEP headers, and keeps what was fetched of the images |
 | `viewer.js`, `guest/show_image` | The image panels: `show_image` sends an image topic's frames over vsock (port 5100) and `viewer.js` draws them |
 | `bridge.js`, `guest/browser_bridge` | The bridge: the page publishes and subscribes to topics through a guest program (rclpy), as JSON lines on its stdin and stdout |
-| `panels.js`, `topics.js`, `gamepad.js`, `sim.js`, `plot.js` | The panels, in a column at the right of the terminals (which narrow while one is open): Topics, Gamepad, Sim, Plot (`plot` in the guest is a host command that opens it) |
+| `panels.js`, `topics.js`, `gamepad.js`, `sim.js`, `plot.js`, `view3d.js` | The panels, in a column at the right of the terminals (which narrow while one is open): Topics, Gamepad, Sim, Plot, 3D (`plot` in the guest is a host command that opens it) |
 | `main.js` | Boots the kernel in a worker with the browser's camera (`createCamera()`), attaches `ros.erofs` as `/dev/wdb` (and the add-ons after it) and mounts it at `/opt/rosenv`; each new tab is a shell on its own pty (`vm.spawn`) |
 
 - The disks are read lazily with HTTP Range requests: only what is used is downloaded. The page is ready in about 1.5 s.
@@ -195,3 +205,4 @@ The code in this repository is under the MIT License ([LICENSE](LICENSE)). The p
 | Debian 13 image (`debian.erofs`) | Each package's license (DFSG-compatible) | <https://github.com/pithings/unkernel/releases>, <https://sources.debian.org/> |
 | ROS 2 Jazzy and its dependencies (`ros.erofs`, RoboStack / conda-forge) | Each package's license (mostly Apache-2.0 and BSD) | <https://robostack.github.io/>, <https://conda-forge.org/> |
 | xterm.js (`vendor/xterm/`) | MIT | <https://github.com/xtermjs/xterm.js> |
+| three.js (`vendor/three/`) | MIT | <https://github.com/mrdoob/three.js> |

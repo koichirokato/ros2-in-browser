@@ -177,6 +177,15 @@ await run("plot /odom/pose/pose/position/x && echo @@plotted", /@@plotted/, 1200
 await p.waitForFunction(() => /position\/x -?[0-9]/.test(document.querySelector(".plot .legend")?.textContent ?? ""), null, { timeout: 60000 });
 console.log(`Plot: ${await p.textContent(".plot .legend")}`);
 await p.click("#open-plot");
+// 3D: the Sim's /scan and /odom are found and drawn (WebGL), with a marker published from the guest
+await p.click(".pane.active");
+await p.keyboard.type("ros2 topic pub -r 2 /marker visualization_msgs/msg/Marker '{header: {frame_id: odom}, type: 1, scale: {x: 1, y: 1, z: 1}, color: {a: 1}}' > /dev/null &\n");
+await p.click("#open-3d");
+await p.waitForFunction(() => ["/scan", "/odom", "/marker"].every((t) => document.querySelector(".view3d .layers")?.textContent.includes(t)), null, { timeout: 120000 });
+console.log(`3D: layers ${await p.textContent(".view3d .layers")}, WebGL: ${await p.evaluate(() => !!document.querySelector(".view3d canvas")?.getContext("webgl2"))}`);
+await p.click("#open-3d");
+await p.click(".pane.active");
+await p.keyboard.type("kill %1\n");
 await p.click("#open-sim");
 await b.close();
 process.exit(0);

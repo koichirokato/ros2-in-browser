@@ -21,17 +21,19 @@ COMPRESS=${COMPRESS:-lzma,level=109,dictsize=262144}
 PCLUSTER=${PCLUSTER:-262144}
 DIST=${DIST:-$HERE/dist}
 cd "$HERE"
-[ -d node_modules/unkernel ] || npm i --no-audit --no-fund
+[ -d node_modules/unkernel ] && [ -d node_modules/three ] || npm i --no-audit --no-fund
 VERSION=$(node -p 'require("unkernel/package.json").version')
 
-mkdir -p "$DIST/vendor/unkernel" "$DIST/vendor/xterm" "$DIST/guest"
-cp index.html main.js viewer.js panels.js bridge.js topics.js gamepad.js sim.js plot.js sw.js "$DIST/"
+mkdir -p "$DIST/vendor/unkernel" "$DIST/vendor/xterm" "$DIST/vendor/three" "$DIST/guest"
+cp index.html main.js viewer.js panels.js bridge.js topics.js gamepad.js sim.js plot.js view3d.js sw.js "$DIST/"
 cp guest/show_image guest/browser_bridge "$DIST/guest/"
 # The SDK's browser files (cli and node are not needed)
 cp -r node_modules/unkernel/dist/. "$DIST/vendor/unkernel/"
 rm -f "$DIST"/vendor/unkernel/{cli,node}.* "$DIST"/vendor/unkernel/*.d.mts "$DIST"/vendor/unkernel/_chunks/*.d.mts
 cp node_modules/@xterm/xterm/lib/xterm.js node_modules/@xterm/xterm/css/xterm.css \
    node_modules/@xterm/addon-fit/lib/addon-fit.js "$DIST/vendor/xterm/"
+# three.js, for the 3D panel (view3d.js), which loads it when it first opens
+cp node_modules/three/build/three.module.js node_modules/three/build/three.core.js node_modules/three/LICENSE "$DIST/vendor/three/"
 
 # The Debian image
 DEB_IMG=$WORK/debian-$VERSION.erofs
