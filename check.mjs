@@ -146,7 +146,7 @@ await p.click("#open-topics");   // closes it
 await p.click(".pane.active");
 await p.keyboard.press("Control+C");
 // The Gamepad panel: its left stick pushed up is /joy's axis 1 at 1, and teleop_twist_joy (the teleop
-// add-on) turns that into /cmd_vel forward while A is held
+// add-on) turns that into /cmd_vel forward while A is held, which the drawn pad does while its stick is dragged
 await clear();
 await p.keyboard.type("ros2 run teleop_twist_joy teleop_node --ros-args -p enable_button:=0 -p axis_linear.x:=1 -p axis_angular.yaw:=0 > /dev/null 2>&1 & ros2 topic echo /cmd_vel geometry_msgs/msg/Twist --field linear.x\n");
 await p.click("#open-gamepad");
@@ -154,11 +154,9 @@ const well = await p.locator(".pad .stick[data-s='0'] .well").boundingBox();
 await p.mouse.move(well.x + well.width / 2, well.y + well.height / 2);
 await p.mouse.down();
 await p.mouse.move(well.x + well.width / 2, well.y - 20, { steps: 5 });
-await p.keyboard.down("Space");   // A, held: the panel has the focus
 await waitFor(/\n0\.5\b/, 0, 120000);
-await p.keyboard.up("Space");
 await p.mouse.up();
-console.log("Gamepad: the left stick up with A held drove teleop_twist_joy's /cmd_vel forward");
+console.log("Gamepad: dragging the left stick up drove teleop_twist_joy's /cmd_vel forward (A held by the drag)");
 await p.click("#open-gamepad");
 await p.click(".pane.active");
 await p.keyboard.press("Control+C");
