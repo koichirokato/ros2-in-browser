@@ -63,13 +63,13 @@ export function toggleSim(bridge, container) {
   const tfPub = bridge.publisher("/tf", "tf2_msgs/msg/TFMessage", { onError: () => { noTf = true; } });
   const scanPub = bridge.publisher("/scan", "sensor_msgs/msg/LaserScan");
   const robot = { x: 0, y: 0, th: 0, v: 0, w: 0 };
-  let cmd = { v: 0, w: 0, at: -Infinity }, cmds = 0;
+  let cmd = { v: 0, w: 0, at: -Infinity }, gotCmd = false;
   const stopCmd = bridge.subscribe("/cmd_vel", (m) => {
     cmd = { v: m.linear?.x ?? 0, w: m.angular?.z ?? 0, at: performance.now() / 1000 };
-    cmds++;
+    gotCmd = true;
   }, { type: "geometry_msgs/msg/Twist" });
   const trail = [];
-  let ranges = [];
+  let hitPoints = [];   // where the last scan's beams hit, [x, y] in the room
   const timers = [];
   let raf = 0;
   const close = () => {
@@ -120,11 +120,13 @@ export function toggleSim(bridge, container) {
   // /scan: counterclockwise (REP 103) from straight behind (angle_min -π); inf where nothing is in range
   const inc = 2 * Math.PI / SCAN.beams;
   timers.push(setInterval(() => {
-    ranges = [];
+    const ranges = [];
+    hitPoints = [];
     for (let i = 0; i < SCAN.beams; i++) {
-      const a = robot.th - Math.PI + i * inc;
-      const d = cast(robot.x, robot.y, Math.cos(a), Math.sin(a));
-      ranges.push(d >= SCAN.min && d <= SCAN.max ? d : Infinity);
+      const a = robot.th - Math.PI + i * inc, dx = Math.cos(a), dy = Math.sin(a);
+      const d = cast(robot.x, robot.y, dx, dy);
+      if (d >= SCAN.min && d <= SCAN.max) { ranges.push(d); hitPoints.push([robot.x + d * dx, robot.y + d * dy]); }
+      else ranges.push(Infinity);
     }
     scanPub.publish({
       header: { stamp: "now", frame_id: "base_link" },
@@ -135,7 +137,10 @@ export function toggleSim(bridge, container) {
 
   // Drawing: x right, y up
   const sx = (x) => (x + ROOM.w / 2) * PX, sy = (y) => (ROOM.h / 2 - y) * PX;
-  const draw = () => {
+  // the room, which does not change, drawn once
+  const room = new OffscreenCanvas(canvas.width, canvas.height);
+  {
+    const ctx = room.getContext("2d");
     ctx.fillStyle = "#1b1b1b";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.strokeStyle = "#2a2a2a";
@@ -149,6 +154,10 @@ export function toggleSim(bridge, container) {
     ctx.lineWidth = 2;
     ctx.strokeStyle = "#c33"; ctx.beginPath(); ctx.moveTo(sx(0), sy(0)); ctx.lineTo(sx(0.5), sy(0)); ctx.stroke();
     ctx.strokeStyle = "#3a3"; ctx.beginPath(); ctx.moveTo(sx(0), sy(0)); ctx.lineTo(sx(0), sy(0.5)); ctx.stroke();
+  }
+  let info = "";
+  const draw = () => {
+    ctx.drawImage(room, 0, 0);
     if (trail.length > 1) {
       ctx.strokeStyle = "#3b6e8f"; ctx.lineWidth = 2; ctx.beginPath();
       trail.forEach(([x, y], i) => i ? ctx.lineTo(sx(x), sy(y)) : ctx.moveTo(sx(x), sy(y)));
@@ -156,11 +165,7 @@ export function toggleSim(bridge, container) {
       ctx.stroke();
     }
     ctx.fillStyle = "#f48771";
-    ranges.forEach((d, i) => {
-      if (!Number.isFinite(d)) return;
-      const a = robot.th - Math.PI + i * inc;
-      ctx.fillRect(sx(robot.x + d * Math.cos(a)) - 1.5, sy(robot.y + d * Math.sin(a)) - 1.5, 3, 3);
-    });
+    for (const [x, y] of hitPoints) ctx.fillRect(sx(x) - 1.5, sy(y) - 1.5, 3, 3);
     ctx.fillStyle = "#9cdcfe";
     ctx.beginPath(); ctx.arc(sx(robot.x), sy(robot.y), RADIUS * PX, 0, 2 * Math.PI); ctx.fill();
     ctx.strokeStyle = "#1e1e1e"; ctx.lineWidth = 3; ctx.beginPath();
@@ -168,7 +173,8 @@ export function toggleSim(bridge, container) {
     ctx.lineTo(sx(robot.x + RADIUS * Math.cos(robot.th)), sy(robot.y + RADIUS * Math.sin(robot.th)));
     ctx.stroke();
     const deg = (robot.th * 180 / Math.PI).toFixed(0);
-    view.setInfo(`x ${robot.x.toFixed(2)} y ${robot.y.toFixed(2)} θ ${deg}° · ${robot.v.toFixed(2)} m/s ${robot.w.toFixed(2)} rad/s` + (cmds ? "" : " · waiting for /cmd_vel") + (noTf ? " · no /tf without ?addons=tf" : ""));
+    const text = `x ${robot.x.toFixed(2)} y ${robot.y.toFixed(2)} θ ${deg}° · ${robot.v.toFixed(2)} m/s ${robot.w.toFixed(2)} rad/s` + (gotCmd ? "" : " · waiting for /cmd_vel") + (noTf ? " · no /tf without ?addons=tf" : "");
+    if (text !== info) view.setInfo(info = text);
     raf = requestAnimationFrame(draw);
   };
   raf = requestAnimationFrame(draw);

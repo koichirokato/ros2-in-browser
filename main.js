@@ -155,8 +155,10 @@ if (globalThis.waitingForServiceWorker) {
   if (r.exitCode !== 0) throw new Error(`mounting ROS 2 failed (${r.exitCode}): ${r.stderr}`);
   // The guest's programs for the page: show_image [TOPIC] shows an image topic in a panel (viewer.js),
   // browser_bridge publishes and subscribes for the panels (bridge.js)
-  for (const name of ["show_image", "browser_bridge"]) {
-    const text = await fetch("guest/" + name).then((r) => r.ok ? r.text() : null, () => null);
+  const programs = ["show_image", "browser_bridge"];
+  const texts = await Promise.all(programs.map((name) => fetch("guest/" + name).then((r) => r.ok ? r.text() : null, () => null)));
+  for (const [i, name] of programs.entries()) {
+    const text = texts[i];
     if (text) await vm.exec("sh", ["-c", `cat > /usr/local/bin/${name} && chmod 755 /usr/local/bin/${name}`], { user: "root", input: text });
     else console.warn("[page] could not fetch guest/" + name);
   }

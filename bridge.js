@@ -13,10 +13,10 @@ export class Bridge {
     this.vm = vm;
     this.proc = null;          // the guest program, once started
     this.ready = null;         // resolves when it can take requests
+    this.up = false;           // whether it is ready and has been sent live's requests
     this.nextId = 1;
-    this.handlers = new Map(); // id -> (reply) => void
-    this.live = new Map();     // id -> the request that made a subscription or publisher, sent again after a restart
-    this.sent = new Set();     // the ids in live that the running program has been sent
+    this.live = new Map();     // id -> { req, handler }: a subscription or publisher, sent again after a restart
+    this.pending = new Map();  // id -> { resolve, reject }: a request waiting for its reply (topics())
     this.onStatus = () => {};  // (text) => void
   }
 
@@ -28,27 +28,29 @@ export class Bridge {
       // a login shell, for the ROS 2 environment (/etc/profile.d/ros.sh)
       const proc = await this.vm.spawn("bash", ["-lc", "exec browser_bridge"], { pty: false });
       this.proc = proc;
-      this.sent.clear();
       this.writer = proc.stdin.getWriter();
       proc.stderr.pipeThrough(new TextDecoderStream()).pipeTo(new WritableStream({
         write: (s) => console.warn("[bridge]", s.trimEnd()),
       })).catch(() => {});
-      let ready, failed, readyAt = 0;
-      const isReady = new Promise((res, rej) => { ready = res; failed = rej; });
-      let buf = "";
+      let resolveReady, rejectReady, readyAt = 0;
+      const isReady = new Promise((res, rej) => { resolveReady = res; rejectReady = rej; });
+      let partial = [];   // the pieces of a line that has not ended yet
       proc.stdout.pipeThrough(new TextDecoderStream()).pipeTo(new WritableStream({
         write: (s) => {
-          buf += s;
-          let i;
-          while ((i = buf.indexOf("\n")) >= 0) {
-            const line = buf.slice(0, i);
-            buf = buf.slice(i + 1);
+          const lines = s.split("\n");
+          partial.push(lines.shift());
+          if (!lines.length) return;   // (a big message comes in many chunks)
+          lines.unshift(partial.join(""));
+          partial = [lines.pop()];
+          for (const line of lines) {
             if (!line) continue;
             let m;
             try { m = JSON.parse(line); } catch { console.warn("[bridge]", line); continue; }
-            if (m.op === "ready") { readyAt = performance.now(); ready(); continue; }
+            if (m.op === "ready") { readyAt = performance.now(); resolveReady(); continue; }
             if (m.op === "error") console.warn("[bridge] error:", m.id, m.error);
-            this.handlers.get(m.id)?.(m);
+            const p = this.pending.get(m.id);
+            if (p) { this.pending.delete(m.id); m.op === "error" ? p.reject(new Error(m.error)) : p.resolve(m); }
+            else this.live.get(m.id)?.handler(m);
           }
         },
       })).catch(() => {}).finally(() => {
@@ -56,19 +58,22 @@ export class Bridge {
         if (this.proc !== proc) return;
         this.proc = null;
         this.ready = null;
-        failed(new Error("the bridge stopped before it was ready"));
+        this.up = false;
+        rejectReady(new Error("the bridge stopped before it was ready"));
         this.onStatus("the bridge stopped");
-        // the requests waiting for a reply (topics()) get none
-        for (const [id, h] of this.handlers) if (!this.live.has(id)) h({ op: "error", id, error: "the bridge stopped" });
+        for (const p of this.pending.values()) p.reject(new Error("the bridge stopped"));
+        this.pending.clear();
         // (not again if it stopped soon after it was ready: it would only stop again)
         if (this.live.size && readyAt && performance.now() - readyAt > 10000) this.start().catch(() => {});
       });
       await isReady;
-      for (const req of this.live.values()) await this.sendLive(req);
+      // (one added meanwhile is in this loop too: a Map's iteration takes what is added during it)
+      for (const { req } of this.live.values()) await this.send(req);
+      this.up = true;
       this.onStatus("bridge ready");
     })();
     starting.catch((e) => { if (this.ready === starting) this.ready = null; this.onStatus(`the bridge could not start: ${e.message ?? e}`); });
-    return this.ready;
+    return starting;
   }
 
   async send(req) {
@@ -77,27 +82,15 @@ export class Bridge {
     await this.writer.write(new TextEncoder().encode(JSON.stringify(req, special) + "\n"));
   }
 
-  // Send a subscription's or publisher's request to the running program, once, unless it was removed
-  async sendLive(req) {
-    if (!this.live.has(req.id) || this.sent.has(req.id)) return;
-    this.sent.add(req.id);
-    await this.send(req);
-  }
-
-  // Add a subscription or publisher: it is sent now, or by start() once the program is ready, and
-  // again after a restart. Resolves once it is sent.
+  // Add a subscription or publisher: it is sent now if the program is up, or by start()
   async addLive(req, handler) {
-    this.live.set(req.id, req);
-    this.handlers.set(req.id, handler);
-    await this.start();
-    await this.sendLive(req);
+    this.live.set(req.id, { req, handler });
+    await (this.up ? this.send(req) : this.start());
   }
 
-  // Remove one: the program is told only if it was sent it (if not, it never will be)
+  // Remove one (the program ignores an id that it was never sent)
   removeLive(id, op) {
-    this.live.delete(id);
-    this.handlers.delete(id);
-    if (this.sent.delete(id) && this.proc) this.send({ op, id }).catch(() => {});
+    if (this.live.delete(id) && this.proc) this.send({ op, id }).catch(() => {});
   }
 
   // Calls onMessage(msg, type) for each message on the topic. type (pkg/msg/Type) may be left out:
@@ -113,30 +106,29 @@ export class Bridge {
 
   // A publisher: publish(msg) sends a message given as a plain object (fields left out keep their
   // defaults; a builtin_interfaces/Time given as "now" is the guest's time now; NaN and infinities
-  // are kept), close() removes it. In messages that arrive, NaN and infinities are null.
+  // are kept), close() removes it. Messages published while the bridge starts are dropped.
+  // In messages that arrive, NaN and infinities are null.
   publisher(topic, type, { onError } = {}) {
     const id = this.nextId++;
-    const started = this.addLive({ op: "advertise", id, topic, type }, (m) => onError?.(m.error));
-    started.catch((e) => onError?.(String(e.message ?? e)));
+    this.addLive({ op: "advertise", id, topic, type }, (m) => onError?.(m.error))
+      .catch((e) => onError?.(String(e.message ?? e)));
     return {
-      publish: (msg) => started.then(() => this.sent.has(id) && this.send({ op: "publish", id, msg })).catch(() => {}),
+      publish: (msg) => { if (this.up && this.live.has(id)) this.send({ op: "publish", id, msg }).catch(() => {}); },
       close: () => this.removeLive(id, "unadvertise"),
     };
   }
 
   // The topics in the graph and their types: [[name, [type, ...]], ...]
   async topics() {
+    await this.start();
     const id = this.nextId++;
-    const reply = new Promise((resolve, reject) => {
-      this.handlers.set(id, (m) => { this.handlers.delete(id); m.op === "topics" ? resolve(m.topics) : reject(new Error(m.error)); });
-    });
+    const reply = new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
     try {
-      await this.start();
       await this.send({ op: "topics", id });
     } catch (e) {
-      this.handlers.delete(id);
+      this.pending.delete(id);
       throw e;
     }
-    return reply;
+    return (await reply).topics;
   }
 }

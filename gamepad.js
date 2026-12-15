@@ -68,11 +68,13 @@ export function toggleGamepad(bridge, container) {
   const keys = new Set();
   let pad = null;   // the real gamepad's id
 
-  const sticks = [...svg.querySelectorAll(".stick")].map((g) => ({
-    g, well: g.querySelector(".well"), knob: g.querySelector(".knob"), pointer: null,
-  }));
-  // how far a knob moves from the center: it stays over its well
-  const travel = (s) => +s.well.getAttribute("r") - 0.6 * +s.knob.getAttribute("r");
+  const sticks = [...svg.querySelectorAll(".stick")].map((g) => {
+    const well = g.querySelector(".well"), knob = g.querySelector(".knob");
+    // travel: how far the knob moves from the center (it stays over its well)
+    return { g, knob, cx: +well.getAttribute("cx"), cy: +well.getAttribute("cy"),
+      travel: +well.getAttribute("r") - 0.6 * +knob.getAttribute("r"), pointer: null };
+  });
+  const btns = [...svg.querySelectorAll(".btn")].map((el) => [el, +el.dataset.b]);
   const toSvg = (e) => {
     const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse());
     return [pt.x, pt.y];
@@ -87,8 +89,7 @@ export function toggleGamepad(bridge, container) {
   for (const [i, s] of sticks.entries()) {
     const move = (e) => {
       const [px, py] = toSvg(e);
-      const r = travel(s);
-      setStick(i, -(px - +s.well.getAttribute("cx")) / r, -(py - +s.well.getAttribute("cy")) / r);
+      setStick(i, -(px - s.cx) / s.travel, -(py - s.cy) / s.travel);
     };
     s.g.addEventListener("pointerdown", (e) => {
       e.preventDefault();
@@ -103,8 +104,7 @@ export function toggleGamepad(bridge, container) {
     s.g.addEventListener("pointercancel", release);
     s.g.addEventListener("lostpointercapture", release);
   }
-  for (const el of svg.querySelectorAll(".btn")) {
-    const b = +el.dataset.b;
+  for (const [el, b] of btns) {
     el.addEventListener("pointerdown", (e) => { e.preventDefault(); buttons[b] = 1; view.panel.focus(); el.setPointerCapture(e.pointerId); });
     const up = () => { buttons[b] = 0; };
     el.addEventListener("pointerup", up);
@@ -172,13 +172,12 @@ export function toggleGamepad(bridge, container) {
   const draw = () => {
     readPad();
     for (const [i, s] of sticks.entries()) {
-      const r = travel(s);
-      s.knob.setAttribute("cx", +s.well.getAttribute("cx") - axes[2 * i] * r);
-      s.knob.setAttribute("cy", +s.well.getAttribute("cy") - axes[2 * i + 1] * r);
+      s.knob.setAttribute("cx", s.cx - axes[2 * i] * s.travel);
+      s.knob.setAttribute("cy", s.cy - axes[2 * i + 1] * s.travel);
       s.g.classList.toggle("on", axes[2 * i] !== 0 || axes[2 * i + 1] !== 0);
     }
     const b = pressed();
-    for (const el of svg.querySelectorAll(".btn")) el.classList.toggle("on", b[+el.dataset.b] === 1);
+    for (const [el, i] of btns) el.classList.toggle("on", b[i] === 1);
     raf = requestAnimationFrame(draw);
   };
   raf = requestAnimationFrame(draw);

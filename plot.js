@@ -35,7 +35,7 @@ let plot = null;   // the open panel
 class Plot {
   constructor(bridge, container) {
     this.bridge = bridge;
-    this.series = [];         // { topic, path, color, data: [[t, v]], last }
+    this.series = [];         // { topic, path, color, data: [[t, v]], last, valueEl (its legend's value) }
     this.subs = new Map();    // topic -> unsubscribe
     this.paused = null;       // the time it was paused at
     this.hover = null;        // the time under the pointer
@@ -89,7 +89,7 @@ class Plot {
     if (this.series.some((s) => s.topic === topic && s.path === path)) return;
     const free = COLORS.find((c) => !this.series.some((s) => s.color === c));
     if (!free) return `at most ${COLORS.length} lines`;
-    this.series.push({ topic, path, color: free, data: [], last: null, type: null });
+    this.series.push({ topic, path, color: free, data: [], last: null });
     if (!this.subs.has(topic)) {
       this.subs.set(topic, this.bridge.subscribe(topic, (msg) => {
         const t = performance.now() / 1000;
