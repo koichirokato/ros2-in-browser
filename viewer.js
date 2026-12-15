@@ -1,5 +1,5 @@
 // Image panels: guest/show_image sends a sensor_msgs/Image topic's frames over vsock (port 5100),
-// and each connection gets a panel over the terminals that draws them on a canvas.
+// and each connection gets a panel at the right of the terminals that draws them on a canvas.
 // The connection starts with "SHW1", topic length (u8), topic; each frame is
 // "IMG1", width, height, step, data length (u32 LE), encoding length (u8), encoding, then the data.
 
