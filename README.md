@@ -16,16 +16,16 @@ More packages come as add-ons, chosen in the URL: `?addons=tf` adds tf2 and robo
 
 ### Links
 
-`addons` is the page's only URL parameter, so these are the pages to link to (after the page's address):
+`addons` is the page's only URL parameter, so these are the pages to link to, on the site published from this repository ([https://koichirokato.github.io/ros2-in-browser/](https://koichirokato.github.io/ros2-in-browser/)):
 
 | Link | For |
 | --- | --- |
-| `/` | `ros2 run`, talker and listener; the Topics, Plot and Sim panels |
-| `/?addons=tf` | tf2 (`tf2_echo`, `static_transform_publisher`); TF in the 3D panel and the Sim's `/tf` |
-| `/?addons=camera` | the browser's camera (`v4l2_camera_node`) and `show_image` |
-| `/?addons=teleop` | the Gamepad panel driving `/cmd_vel` through `teleop_twist_joy` |
-| `/?addons=tf,teleop` | all the panels: drive the Sim with the Gamepad, and see it in 3D with TF |
-| `/?addons=tf,camera,teleop` | everything |
+| [`/`](https://koichirokato.github.io/ros2-in-browser/) | `ros2 run`, talker and listener; the Topics, Plot and Sim panels |
+| [`/?addons=tf`](https://koichirokato.github.io/ros2-in-browser/?addons=tf) | tf2 (`tf2_echo`, `static_transform_publisher`); TF in the 3D panel and the Sim's `/tf` |
+| [`/?addons=camera`](https://koichirokato.github.io/ros2-in-browser/?addons=camera) | the browser's camera (`v4l2_camera_node`) and `show_image` |
+| [`/?addons=teleop`](https://koichirokato.github.io/ros2-in-browser/?addons=teleop) | the Gamepad panel driving `/cmd_vel` through `teleop_twist_joy` |
+| [`/?addons=tf,teleop`](https://koichirokato.github.io/ros2-in-browser/?addons=tf,teleop) | all the panels: drive the Sim with the Gamepad, and see it in 3D with TF |
+| [`/?addons=tf,camera,teleop`](https://koichirokato.github.io/ros2-in-browser/?addons=tf,camera,teleop) | everything |
 
 ### Camera
 
