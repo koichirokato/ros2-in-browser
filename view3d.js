@@ -1,5 +1,5 @@
 // The 3D panel: what RViz shows, drawn with three.js (WebGL) on the page, through the bridge (bridge.js).
-//   TF          /tf and /tf_static (tf2_msgs/TFMessage, the tf add-on): each frame's axes (x red,
+//   TF          /tf and /tf_static (tf2_msgs/TFMessage, the tf add-on, mounted before the bridge starts): each frame's axes (x red,
 //               y green, z blue) and name, and a line to its parent
 //   LaserScan   sensor_msgs/LaserScan topics: the points, in their frame
 //   Odometry    nav_msgs/Odometry topics: the path, in their frame
@@ -145,7 +145,7 @@ class View3d {
   // only the newest message)
   subscribeTf() {
     const take = (m) => { for (const t of m.transforms ?? []) this.setTransform(t); };
-    const onAddon = (e) => e + (/tf2_msgs/.test(e) ? " (open the page with ?addons=tf)" : "");
+    const onAddon = (e) => e + (/tf2_msgs/.test(e) ? " (the tf add-on could not be loaded)" : "");
     for (const topic of ["/tf", "/tf_static"]) {
       this.subs.push(this.bridge.subscribe(topic, (m) => { this.errors.delete("TF"); take(m); },
         { type: "tf2_msgs/msg/TFMessage", onError: (e) => this.errors.set("TF", onAddon(e)) }));

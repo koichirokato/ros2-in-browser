@@ -12,7 +12,7 @@ To run several nodes in one terminal, tmux is in the image too: here `tmux`, `Ct
 
 ![A talker and a listener side by side in tmux](docs/tmux.gif)
 
-More packages come as add-ons, chosen in the URL: `?addons=tf` adds tf2 and robot_state_publisher, `?addons=camera` v4l2_camera, `?addons=teleop` teleop_twist_joy (see [Add-ons](#add-ons)).
+More packages come as add-ons: `tf` (tf2 and robot_state_publisher), `camera` (v4l2_camera) and `teleop` (teleop_twist_joy). The panels load the ones they need (tf for `/tf`, teleop for the Gamepad); for a terminal, name them in the URL, as `?addons=tf` (see [Add-ons](#add-ons)).
 
 ### Links
 
@@ -20,11 +20,10 @@ More packages come as add-ons, chosen in the URL: `?addons=tf` adds tf2 and robo
 
 | Link | For |
 | --- | --- |
-| [`/`](https://koichirokato.github.io/ros2-in-browser/) | `ros2 run`, talker and listener; the Topics, Plot and Sim panels |
-| [`/?addons=tf`](https://koichirokato.github.io/ros2-in-browser/?addons=tf) | tf2 (`tf2_echo`, `static_transform_publisher`); TF in the 3D panel and the Sim's `/tf` |
+| [`/`](https://koichirokato.github.io/ros2-in-browser/) | `ros2 run`, talker and listener; all the panels (drive the Sim with the Gamepad, see it in 3D with TF) |
+| [`/?addons=tf`](https://koichirokato.github.io/ros2-in-browser/?addons=tf) | tf2 in a terminal (`tf2_echo`, `static_transform_publisher`) |
 | [`/?addons=camera`](https://koichirokato.github.io/ros2-in-browser/?addons=camera) | the browser's camera (`v4l2_camera_node`) and `show_image` |
-| [`/?addons=teleop`](https://koichirokato.github.io/ros2-in-browser/?addons=teleop) | the Gamepad panel driving `/cmd_vel` through `teleop_twist_joy` |
-| [`/?addons=tf,teleop`](https://koichirokato.github.io/ros2-in-browser/?addons=tf,teleop) | all the panels: drive the Sim with the Gamepad, and see it in 3D with TF |
+| [`/?addons=teleop`](https://koichirokato.github.io/ros2-in-browser/?addons=teleop) | `teleop_twist_joy` in a terminal |
 | [`/?addons=tf,camera,teleop`](https://koichirokato.github.io/ros2-in-browser/?addons=tf,camera,teleop) | everything |
 
 ### Camera
@@ -50,7 +49,7 @@ The buttons at the right of the tabs open panels that work with ROS 2 from the p
 
 **Gamepad** draws a gamepad that publishes `/joy` (`sensor_msgs/Joy`), as the joy package does for a real one, so no gamepad is needed: drag its sticks with the mouse or a finger, press its buttons, or, while the panel has the focus, use W A S D or the arrow keys for the left stick and Space for A. When a real gamepad is connected (the browser's Gamepad API), it is used instead, and the drawing follows it.
 
-`/joy` has the layout of joy's `game_controller_node`, 20 a second: `axes` are the left stick's X and Y, the right stick's X and Y (positive left and up), then the left and right triggers (0 released, -1 pressed); `buttons` are A, B, X, Y, Back, Guide, Start, the sticks' buttons, LB, RB, then the D-pad's up, down, left and right (and 6 more a gamepad may have). So what reads `/joy` works as with a real gamepad. To drive with it, turn `/joy` into `/cmd_vel` with [teleop_twist_joy](https://github.com/ros2/teleop_twist_joy), in the `teleop` add-on (`?addons=teleop`). Its defaults are for an older layout, so name the enable button (A) and the left stick's axes:
+`/joy` has the layout of joy's `game_controller_node`, 20 a second: `axes` are the left stick's X and Y, the right stick's X and Y (positive left and up), then the left and right triggers (0 released, -1 pressed); `buttons` are A, B, X, Y, Back, Guide, Start, the sticks' buttons, LB, RB, then the D-pad's up, down, left and right (and 6 more a gamepad may have). So what reads `/joy` works as with a real gamepad. To drive with it, the panel runs [teleop_twist_joy](https://github.com/ros2/teleop_twist_joy) (the `teleop` add-on, loaded when the panel opens), which turns `/joy` into `/cmd_vel`, while its **/joy → /cmd_vel** box is checked, as it is at first: uncheck it for `/joy` alone. Its defaults are for an older layout, so the panel names the enable button (A) and the left stick's axes, as you would in a terminal (with `?addons=teleop`):
 
 ```sh
 ros2 run teleop_twist_joy teleop_node --ros-args -p enable_button:=0 -p axis_linear.x:=1 -p axis_angular.yaw:=0
@@ -65,10 +64,10 @@ It drives only while A is held, a dead man's switch: up is forward (`linear.x`, 
 | Topic | Type | |
 | --- | --- | --- |
 | `/odom` | `nav_msgs/Odometry` | `odom` → `base_link`, 20 a second |
-| `/tf` | `tf2_msgs/TFMessage` | the same transform, 20 a second; with `?addons=tf`, which has `tf2_msgs` |
+| `/tf` | `tf2_msgs/TFMessage` | the same transform, 20 a second |
 | `/scan` | `sensor_msgs/LaserScan` | frame `base_link`, 360 beams a turn from straight behind, counterclockwise, 0.12 to 8 m, 10 a second |
 
-The robot starts at `odom`'s origin facing +x (right, the red line; +y is up, the green one). Double-click the room to put it back. With the Gamepad panel and teleop_twist_joy (`?addons=teleop`, above), the left stick drives it; with `?addons=tf`, `tf2_echo` follows it:
+The robot starts at `odom`'s origin facing +x (right, the red line; +y is up, the green one). Double-click the room to put it back. With the Gamepad panel (above), the left stick drives it; with `?addons=tf`, `tf2_echo` follows it:
 
 ![tf2_echo odom base_link on the console, the robot driven with the Gamepad panel](docs/sim.gif)
 
@@ -84,7 +83,7 @@ Hover for the values at a time, and click the plot to pause it; × in the legend
 
 **3D** shows in 3D what RViz would, drawn with [three.js](https://threejs.org/) (WebGL):
 
-- TF (`/tf`, `/tf_static`; with `?addons=tf`, which has `tf2_msgs`): each frame's axes (x red, y green, z blue) and name, and a line to its parent
+- TF (`/tf`, `/tf_static`): each frame's axes (x red, y green, z blue) and name, and a line to its parent
 - `sensor_msgs/LaserScan`: the points; `nav_msgs/Odometry`: the path
 - `visualization_msgs/Marker` and `MarkerArray`: cubes, spheres, cylinders, arrows, lines, points and text (not meshes or triangle lists)
 
@@ -160,7 +159,7 @@ With `?addons=camera` and Chromium's fake camera, from a local server:
 
 ## Add-ons
 
-An add-on is a set of extra ROS 2 packages in an image of its own. Name the add-ons in the URL, separated by commas, and the page attaches their images as more disks and joins them over `ros.erofs` with a read-only overlayfs at `/opt/rosenv`:
+An add-on is a set of extra ROS 2 packages in an image of its own. The page attaches every add-on's image as a disk, and joins the ones it mounts over `ros.erofs` with a read-only overlayfs at `/opt/rosenv`. The panels mount the ones they need: `tf` before the bridge starts (its `tf2_msgs` is for `/tf` in the Sim, 3D and Topics panels), `teleop` when the Gamepad panel runs teleop_twist_joy. For a terminal, name the add-ons in the URL, separated by commas, and they are mounted at boot:
 
 ```
 https://<the page>/?addons=tf
@@ -177,8 +176,8 @@ ros2 run tf2_ros static_transform_publisher --x 1 --frame-id map --child-frame-i
 ros2 run tf2_ros tf2_echo map base_link
 ```
 
-- The add-ons are chosen when the page opens; to change them, open the page with another URL. The kernel takes 16 disks, so at most 14 add-ons at once (the Debian image and `ros.erofs` are the other two).
-- An add-on's image is fetched like the others: lazily, and kept by the service worker.
+- One mounted later is seen by the programs started after it: a new overlay with it goes over `/opt/rosenv` (a running program keeps the files it had open). The kernel takes 16 disks, so there can be at most 14 add-ons (the Debian image and `ros.erofs` are the other two).
+- An add-on's image is fetched like the others: lazily, and kept by the service worker. One that is not mounted costs 512 KiB at boot, which the kernel reads for partitions.
 
 To add one, add a line `NAME SPEC [SPEC ...]` to [`scripts/addons.txt`](scripts/addons.txt) and build again. `build.sh` solves the base specs and all the add-ons' specs together, so every image has the same versions of what they share, then [`scripts/split.py`](scripts/split.py) sorts the files by package:
 

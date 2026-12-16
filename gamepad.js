@@ -6,9 +6,12 @@
 // connected, and the drawing follows it.
 //
 // /joy has game_controller_node's layout (the joy package's README), so that what reads /joy, such as
-// teleop_twist_joy (?addons=teleop), works as with a real gamepad: axes [left X, left Y, right X,
-// right Y, left trigger, right trigger], the sticks positive left and up in [-1, 1], the triggers 0
-// released and -1 pressed; buttons (BUTTONS) 0 or 1.
+// teleop_twist_joy, works as with a real gamepad: axes [left X, left Y, right X, right Y, left trigger,
+// right trigger], the sticks positive left and up in [-1, 1], the triggers 0 released and -1 pressed;
+// buttons (BUTTONS) 0 or 1.
+//
+// While its "/cmd_vel" box is checked (as it is at first), the panel also runs teleop_twist_joy (the
+// teleop add-on, loaded then: addons.js), which turns /joy into /cmd_vel, so the Sim drives at once.
 import { singlePanel } from "./panels.js";
 
 const RATE = 20;            // messages a second, as joy's autorepeat_rate
@@ -39,12 +42,36 @@ const SVG = `
   <circle class="btn" data-b="0" cx="356" cy="134" r="15"/><text x="356" y="139">A</text>
 </svg>`;
 
+// teleop_twist_joy's defaults are for an older layout: the enable button is A, and the left stick drives
+const TELEOP = "ros2 run teleop_twist_joy teleop_node --ros-args -p enable_button:=0 -p axis_linear.x:=1 -p axis_angular.yaw:=0";
+// whether to run it, kept while the page is open
+let teleopOn = true;
+
 const KEYS = { KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1], KeyA: [1, 0], ArrowLeft: [1, 0], KeyD: [-1, 0], ArrowRight: [-1, 0] };
 
-export const { toggle: toggleGamepad } = singlePanel("Gamepad", (view, bridge) => {
+// addons: addons.js's Addons, to run teleop_twist_joy (null: no teleop add-on, so no box)
+export const { toggle: toggleGamepad } = singlePanel("Gamepad", (view, bridge, addons) => {
   const joy = bridge.publisher("/joy", "sensor_msgs/msg/Joy");
   let timer = 0, raf = 0;
   view.panel.insertAdjacentHTML("beforeend", SVG);
+
+  // "/cmd_vel": teleop_twist_joy, while checked
+  let teleop = null, teleopError = "";
+  const setTeleop = (on) => {
+    teleop?.stop();
+    teleop = null;
+    teleopError = "";
+    if (on) teleop = addons.run("teleop", TELEOP, { onExit: (e) => { teleopError = e; box.checked = false; teleop = null; } });
+  };
+  let box = null;
+  if (addons) {
+    view.panel.insertAdjacentHTML("beforeend", '<label class="padopt" title="Run teleop_twist_joy, which turns /joy into /cmd_vel (to drive the Sim)">' +
+      '<input type="checkbox"> /joy → /cmd_vel (teleop_twist_joy)</label>');
+    box = view.panel.querySelector(".padopt input");
+    box.checked = teleopOn;
+    box.addEventListener("change", () => { teleopOn = box.checked; setTeleop(teleopOn); });
+    setTeleop(teleopOn);
+  }
   view.panel.tabIndex = 0;   // for the keys
   const svg = view.panel.querySelector("svg");
 
@@ -173,10 +200,12 @@ export const { toggle: toggleGamepad } = singlePanel("Gamepad", (view, bridge) =
     const b = pressed();
     joy.publish({ header: { stamp: "now", frame_id: "joy" }, axes: [...axes], buttons: b });
     const held = BUTTONS.filter((_, i) => b[i]).join(" ");
-    view.setInfo(`/joy · left ${fmt(axes[0])} ${fmt(axes[1])}` + (held ? ` · ${held}` : "") +
-      (pad ? ` · ${pad.replace(/\s*\(.*$/, "")}` : " · drag, or W A S D and Space"));
+    view.setInfo(`/joy${teleop ? " → /cmd_vel" : ""} · left ${fmt(axes[0])} ${fmt(axes[1])}` + (held ? ` · ${held}` : "") +
+      (pad ? ` · ${pad.replace(/\s*\(.*$/, "")}` : " · drag, or W A S D and Space") +
+      (teleopError ? ` · teleop_twist_joy stopped: ${teleopError}` : ""));
   }, 1000 / RATE);
   return () => {
+    teleop?.stop();
     clearInterval(timer);
     cancelAnimationFrame(raf);
     joy.close();

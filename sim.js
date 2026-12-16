@@ -2,7 +2,7 @@
 // bridge (bridge.js). It drives as /cmd_vel (geometry_msgs/Twist) says, as a differential drive
 // robot does (linear.x and angular.z), and publishes:
 //   /odom   nav_msgs/Odometry, odom -> base_link, 20 a second
-//   /tf     tf2_msgs/TFMessage, the same transform, 20 a second (with ?addons=tf, which has tf2_msgs)
+//   /tf     tf2_msgs/TFMessage, the same transform, 20 a second (tf2_msgs, in the tf add-on, mounted before the bridge starts)
 //   /scan   sensor_msgs/LaserScan, frame base_link, 360 beams a turn, 10 a second
 // The robot starts at the odom frame's origin, facing +x (right). It stops when /cmd_vel has been quiet
 // for half a second, and at walls. Double-click the room to put it back at the start.
@@ -55,7 +55,7 @@ function hits(x, y) {
 
 export const { toggle: toggleSim } = singlePanel("Sim", (view, bridge) => {
   const odomPub = bridge.publisher("/odom", "nav_msgs/msg/Odometry");
-  // tf2_msgs comes with the tf add-on (?addons=tf)
+  // tf2_msgs comes with the tf add-on, which main.js mounts before the bridge starts
   let noTf = false;
   const tfPub = bridge.publisher("/tf", "tf2_msgs/msg/TFMessage", { onError: () => { noTf = true; } });
   const scanPub = bridge.publisher("/scan", "sensor_msgs/msg/LaserScan");
@@ -158,7 +158,7 @@ export const { toggle: toggleSim } = singlePanel("Sim", (view, bridge) => {
     ctx.lineTo(sx(robot.x + RADIUS * Math.cos(robot.th)), sy(robot.y + RADIUS * Math.sin(robot.th)));
     ctx.stroke();
     const deg = (robot.th * 180 / Math.PI).toFixed(0);
-    view.setInfo(`x ${robot.x.toFixed(2)} y ${robot.y.toFixed(2)} θ ${deg}° · ${robot.v.toFixed(2)} m/s ${robot.w.toFixed(2)} rad/s` + (gotCmd ? "" : " · waiting for /cmd_vel") + (noTf ? " · no /tf without ?addons=tf" : ""));
+    view.setInfo(`x ${robot.x.toFixed(2)} y ${robot.y.toFixed(2)} θ ${deg}° · ${robot.v.toFixed(2)} m/s ${robot.w.toFixed(2)} rad/s` + (gotCmd ? "" : " · waiting for /cmd_vel") + (noTf ? " · no /tf (no tf2_msgs: the tf add-on could not be loaded)" : ""));
     raf = requestAnimationFrame(draw);
   };
   raf = requestAnimationFrame(draw);

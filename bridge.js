@@ -18,6 +18,7 @@ export class Bridge {
     this.live = new Map();     // id -> { req, handler }: a subscription or publisher, sent again after a restart
     this.pending = new Map();  // id -> { resolve, reject }: a request waiting for its reply (topics())
     this.onStatus = () => {};  // (text) => void
+    this.beforeStart = async () => {};   // awaited before the program starts (main.js: the tf add-on's mount)
   }
 
   // Start the guest program if it is not running; resolves once it is ready
@@ -25,6 +26,7 @@ export class Bridge {
     if (this.ready) return this.ready;
     this.onStatus("starting the bridge…");
     const starting = this.ready = (async () => {
+      await this.beforeStart();
       // a login shell, for the ROS 2 environment (/etc/profile.d/ros.sh)
       const proc = await this.vm.spawn("bash", ["-lc", "exec browser_bridge"], { pty: false });
       this.proc = proc;

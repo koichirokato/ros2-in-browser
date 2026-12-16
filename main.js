@@ -2,8 +2,8 @@
 // ros.erofs is RoboStack's ROS 2 Jazzy (linux-aarch64) packed as erofs; only the parts
 // that are used are fetched, with HTTP Range requests. Its header (scripts/prefetch-header.py) has
 // the files `ros2 run` reads fetched in the background once it is mounted.
-// Add-ons (scripts/addons.txt), chosen in the URL (?addons=tf,...), are images of extra packages
-// joined over ros.erofs with overlayfs.
+// Add-ons (scripts/addons.txt) are images of extra packages joined over ros.erofs with overlayfs:
+// those named in the URL (?addons=tf,...) at boot, the others when a panel needs one (addons.js).
 // build.sh replaces the images' names with their hashed ones (ros.<hash>.erofs) and fills in ADDONS.
 // The browser's camera is the guest's /dev/video0, and show_image (guest/show_image) shows an image
 // topic in a panel on the page (viewer.js).
@@ -12,6 +12,7 @@
 import { createKernel, createCamera } from "./vendor/unkernel/web.mjs";
 import { serveImages } from "./viewer.js";
 import { Bridge } from "./bridge.js";
+import { Addons } from "./addons.js";
 import { toggleTopics } from "./topics.js";
 import { toggleGamepad } from "./gamepad.js";
 import { toggleSim } from "./sim.js";
@@ -20,7 +21,8 @@ import { toggle3d } from "./view3d.js";
 
 // Add-on name -> its image (build.sh fills this in)
 const ADDONS = {};
-// The kernel takes 16 disks: the Debian image, ros.erofs and the add-ons
+// The kernel takes 16 disks: the Debian image, ros.erofs and the add-ons (all are attached, so that a
+// panel can mount one when it needs it)
 const MAX_ADDONS = 14;
 
 const status = (s) => { document.getElementById("status").textContent = s; console.log("[page]", s); };
@@ -104,17 +106,20 @@ if (globalThis.waitingForServiceWorker) {
   // With the kernel in a worker, disks are passed as specs, not BlockDevice objects.
   // ignoreValidator: GitHub Pages edges disagree on ETags, so check the size only.
   // chunkSize: bytes per Range request; small chunks make the first run wait on many round trips.
-  const http = (name) => ({ kind: "http", url: new URL(name, location.href).href, readOnly: true, ignoreValidator: true, chunkSize: 1 << 20 });
+  const http = (name, chunkSize = 1 << 20) => ({ kind: "http", url: new URL(name, location.href).href, readOnly: true, ignoreValidator: true, chunkSize });
   const addons = [...new Set((new URLSearchParams(location.search).get("addons") ?? "").split(",").map((a) => a.trim()).filter(Boolean))];
   const unknown = addons.filter((a) => !Object.hasOwn(ADDONS, a));
   if (unknown.length) throw new Error(`no add-on ${unknown.join(", ")} (there are: ${Object.keys(ADDONS).join(", ") || "none"})`);
-  if (addons.length > MAX_ADDONS) throw new Error(`at most ${MAX_ADDONS} add-ons at once`);
+  const names = Object.keys(ADDONS);
+  if (names.length > MAX_ADDONS) throw new Error(`at most ${MAX_ADDONS} add-ons (there are ${names.length})`);
   status(`Booting Debian (${cpus} CPU)…`);
   const term = consoleTab.term;
   const vm = await createKernel({
     distro: http("debian.erofs"),
-    // /dev/wdb, then the add-ons from /dev/wdc (/dev/wda is the Debian image)
-    disks: [http("ros.erofs"), ...addons.map((a) => http(ADDONS[a]))],
+    // /dev/wdb, then every add-on from /dev/wdc (/dev/wda is the Debian image)
+    // (the kernel reads the start of each disk at boot, for partitions: smaller chunks for the add-ons
+    // not named keep that at 512 KiB each)
+    disks: [http("ros.erofs"), ...names.map((a) => http(ADDONS[a], addons.includes(a) ? 1 << 20 : 1 << 18))],
     memoryMiB: 2048,
     cpus,
     worker: isolated,
@@ -127,18 +132,9 @@ if (globalThis.waitingForServiceWorker) {
   connect(term, (d) => vm.write(d), (cols, rows) => vm.resize(cols, rows));
 
   status("Mounting ROS 2…");
-  const dev = (i) => "/dev/wd" + String.fromCharCode("b".charCodeAt(0) + i);
-  const mount = addons.length ? [
-    // each image at /run/ros/NAME, and a read-only overlay of them at /opt/rosenv:
-    // the add-ons (the first named on top) over the base
-    "mkdir -p /run/ros/base /opt/rosenv",
-    `mount -t erofs -o ro ${dev(0)} /run/ros/base`,
-    ...addons.map((a, i) => `mkdir -p /run/ros/${a} && mount -t erofs -o ro ${dev(i + 1)} /run/ros/${a}`),
-    `mount -t overlay overlay -o lowerdir=${[...addons, "base"].map((a) => "/run/ros/" + a).join(":")} /opt/rosenv`,
-  ] : [
-    "mkdir -p /opt/rosenv",
-    `mount -t erofs -o ro ${dev(0)} /opt/rosenv`,
-  ];
+  // each image at /run/ros/NAME, and a read-only overlay of them at /opt/rosenv: the add-ons (the
+  // first named on top) over the base; or, with none, ros.erofs alone at /opt/rosenv
+  const mount = Addons.bootMount(names, addons);
   const setup = [
     ...mount,
     // conda's ncurses (clear, tput, …) reads the guest's terminfo, as the image leaves out its own
@@ -168,6 +164,12 @@ if (globalThis.waitingForServiceWorker) {
   const bridge = new Bridge(vm);
   globalThis.bridge = bridge;           // for debugging
   bridge.onStatus = (s) => console.log("[page]", s);
+  // the add-ons not named in the URL are mounted when a panel needs one
+  const extra = new Addons(vm, names, addons);
+  globalThis.addons = extra;            // for debugging
+  extra.onStatus = (s) => console.log("[page]", s);
+  // tf2_msgs (/tf in the Sim, 3D and Topics panels) is in the tf add-on: mounted before the bridge starts
+  if (Object.hasOwn(ADDONS, "tf")) bridge.beforeStart = () => extra.load("tf").catch((e) => console.warn("[page]", e));
   const tool = (id, open) => {
     const b = document.getElementById(id);
     b.disabled = false;
@@ -175,7 +177,8 @@ if (globalThis.waitingForServiceWorker) {
   };
   // a number clicked in Topics is plotted
   tool("open-topics", () => toggleTopics(views, bridge, { onField: (topic, path) => plotField(views, bridge, topic, path) }));
-  tool("open-gamepad", () => toggleGamepad(views, bridge));
+  // the Gamepad runs teleop_twist_joy (the teleop add-on)
+  tool("open-gamepad", () => toggleGamepad(views, bridge, Object.hasOwn(ADDONS, "teleop") ? extra : null));
   tool("open-sim", () => toggleSim(views, bridge));
   tool("open-plot", () => togglePlot(views, bridge));
   tool("open-3d", () => toggle3d(views, bridge));
