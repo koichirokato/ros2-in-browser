@@ -15,12 +15,14 @@ To the page:
   {"op": "msg", "id": N, "type": "pkg/msg/Type", "msg": {...}}   a float that is NaN or infinite is null
   {"op": "topics", "id": N, "topics": [[name, [type, ...]], ...]}
   {"op": "error", "id": N, "error": "..."}
-Without a type, a subscription waits until the topic shows up in the graph and takes its type.
+A subscription waits until the topic has a publisher, and takes its type if it was not given.
 With a rate, the newest message is sent that many times a second at most. The QoS follows the
-publishers': best effort if one of them is, transient local if all of them are (latched topics).
+publishers': best effort if one of them is, transient local if all of them are (latched topics, such
+as /tf_static, whose publishers may come later)
 """
 
 import array
+import functools
 import json
 import math
 import queue
@@ -32,9 +34,11 @@ import rclpy
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rosidl_runtime_py.set_message import set_message_fields
-from rosidl_runtime_py.utilities import get_message
+from rosidl_runtime_py import utilities
 
 out = sys.stdout.buffer
+# a message's class by its type's name (it is looked up for each publish's nested messages)
+get_message = functools.lru_cache(maxsize=None)(utilities.get_message)
 
 
 def send(obj) -> None:
@@ -113,8 +117,8 @@ class Bridge(Node):
         # The stdin thread queues the page's requests and triggers this, so that they are
         # handled on the executor's thread
         self.wake = self.create_guard_condition(self.handle_requests)
-        self.subs = {}       # id -> subscription, or None while it waits for the topic's type
-        self.waiting = {}    # id -> request
+        self.subs = {}       # id -> (subscription, its rate's timer or None)
+        self.waiting = {}    # id -> a subscribe request that waits for the topic's type
         self.pubs = {}       # id -> (publisher, message class)
         self.create_timer(0.5, self.resolve_waiting)
 
@@ -132,30 +136,29 @@ class Bridge(Node):
             except Exception as e:   # report it to the page and go on
                 send({"op": "error", "id": req.get("id"), "error": f"{type(e).__name__}: {e}"})
 
-    def qos_for(self, topic: str) -> QoSProfile:
+    @staticmethod
+    def qos_for(infos) -> QoSProfile:
         qos = QoSProfile(depth=10)
-        infos = self.get_publishers_info_by_topic(topic)
         if any(i.qos_profile.reliability == ReliabilityPolicy.BEST_EFFORT for i in infos):
             qos.reliability = ReliabilityPolicy.BEST_EFFORT
-        if infos and all(i.qos_profile.durability == DurabilityPolicy.TRANSIENT_LOCAL for i in infos):
+        if all(i.qos_profile.durability == DurabilityPolicy.TRANSIENT_LOCAL for i in infos):
             qos.durability = DurabilityPolicy.TRANSIENT_LOCAL
         return qos
 
     def op_subscribe(self, req: dict) -> None:
         sid = req["id"]
-        if not req.get("type"):
-            types = dict(self.get_topic_names_and_types()).get(req["topic"])
-            if not types:
-                self.subs[sid] = None
-                self.waiting[sid] = req
-                return
-            req = dict(req, type=types[0])
+        if req.get("type"):
+            get_message(req["type"])   # (a type that is not in the guest fails now, not once it is published)
+        infos = self.get_publishers_info_by_topic(req["topic"])
+        if not infos:
+            self.waiting[sid] = req
+            return
+        req = dict(req, type=req.get("type") or infos[0].topic_type)
         cls = get_message(req["type"])
-        type_name = req["type"]
         pending = []
 
         def emit(msg) -> None:
-            send({"op": "msg", "id": sid, "type": type_name, "msg": to_json(msg)})
+            send({"op": "msg", "id": sid, "type": req["type"], "msg": to_json(msg)})
 
         def on_msg(msg) -> None:
             if timer is None:
@@ -168,23 +171,23 @@ class Bridge(Node):
                 emit(pending.pop())
 
         timer = self.create_timer(1.0 / req["rate"], on_timer) if req.get("rate") else None
-        sub = self.create_subscription(cls, req["topic"], on_msg, self.qos_for(req["topic"]))
-        sub.bridge_timer = timer
-        self.subs[sid] = sub
+        self.subs[sid] = (self.create_subscription(cls, req["topic"], on_msg, self.qos_for(infos)), timer)
 
     def resolve_waiting(self) -> None:
         for sid, req in list(self.waiting.items()):
-            if dict(self.get_topic_names_and_types()).get(req["topic"]):
+            if self.count_publishers(req["topic"]):
+                # subscribe again, through handle_requests (which reports what fails)
                 del self.waiting[sid]
-                self.op_subscribe(req)
+                self.inbox.put(req)
+                self.wake.trigger()
 
     def op_unsubscribe(self, req: dict) -> None:
         self.waiting.pop(req["id"], None)
         sub = self.subs.pop(req["id"], None)
         if sub is not None:
-            if sub.bridge_timer is not None:
-                self.destroy_timer(sub.bridge_timer)
-            self.destroy_subscription(sub)
+            if sub[1] is not None:
+                self.destroy_timer(sub[1])
+            self.destroy_subscription(sub[0])
 
     def op_advertise(self, req: dict) -> None:
         cls = get_message(req["type"])

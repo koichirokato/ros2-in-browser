@@ -3,7 +3,7 @@
 // /scan/ranges/180) in the panel's box, by clicking a number in the Topics panel, or from a terminal
 // with `plot TOPIC/FIELD...`. The last WINDOW seconds are drawn, by when the page received them.
 // Hover for the values at a time; click the plot to pause it.
-import { makePanel } from "./panels.js";
+import { singlePanel } from "./panels.js";
 
 const WINDOW = 20;    // s shown
 const RATE = 30;      // messages a second taken from a topic at most
@@ -30,17 +30,14 @@ const fmt = (v, step = 0) => {
   return v.toFixed(Math.min(d, 6));
 };
 
-let plot = null;   // the open panel
-
 class Plot {
-  constructor(bridge, container) {
+  constructor(view, bridge) {
+    this.view = view;
     this.bridge = bridge;
-    this.series = [];         // { topic, path, color, data: [[t, v]], last }
+    this.series = [];         // { topic, path, color, data: [[t, v]], last, valueEl (its legend's value) }
     this.subs = new Map();    // topic -> unsubscribe
     this.paused = null;       // the time it was paused at
     this.hover = null;        // the time under the pointer
-    const view = this.view = makePanel(container, () => this.close());
-    view.setTitle("Plot");
     view.panel.insertAdjacentHTML("beforeend", `
       <div class="body plot">
         <form><input placeholder="/topic/field, e.g. /odom/twist/twist/linear/x" spellcheck="false"><button>Add</button></form>
@@ -63,21 +60,20 @@ class Plot {
     this.canvas.addEventListener("pointerleave", () => { this.hover = null; });
     this.canvas.addEventListener("click", () => { this.paused = this.paused === null ? performance.now() / 1000 : null; });
     this.update();
-    const loop = () => { if (plot === this) { this.draw(); this.raf = requestAnimationFrame(loop); } };
+    const loop = () => { if (!view.closed) { this.draw(); this.raf = requestAnimationFrame(loop); } };
     this.raf = requestAnimationFrame(loop);
   }
 
   close() {
     cancelAnimationFrame(this.raf);
     for (const stop of this.subs.values()) stop();
-    this.view.panel.remove();
-    plot = null;
   }
 
   // "/odom/pose/pose/position/x" (or with dots: /odom/pose.pose.position.x): the longest prefix that
   // is a topic in the graph is the topic. Returns an error to show, or nothing.
   async addPath(text) {
     if (!text) return "name a topic and a field";
+    await this.bridge.start();
     const full = "/" + text.replace(/^\/+/, "");
     const topics = (await this.bridge.topics()).map(([name]) => name).sort((a, b) => b.length - a.length);
     const topic = topics.find((t) => full.startsWith(t + "/"));
@@ -89,7 +85,7 @@ class Plot {
     if (this.series.some((s) => s.topic === topic && s.path === path)) return;
     const free = COLORS.find((c) => !this.series.some((s) => s.color === c));
     if (!free) return `at most ${COLORS.length} lines`;
-    this.series.push({ topic, path, color: free, data: [], last: null, type: null });
+    this.series.push({ topic, path, color: free, data: [], last: null });
     if (!this.subs.has(topic)) {
       this.subs.set(topic, this.bridge.subscribe(topic, (msg) => {
         const t = performance.now() / 1000;
@@ -210,18 +206,11 @@ class Plot {
 }
 
 // Open the Plot panel, or close it if it is open
-export function togglePlot(bridge, container) {
-  if (plot) plot.close(); else plot = new Plot(bridge, container);
-}
+const panel = singlePanel("Plot", (view, bridge) => new Plot(view, bridge));
+export const togglePlot = panel.toggle;   // (container, bridge)
 
 // Plot a field: the panel opens if it is closed. Returns an error to show, or nothing.
-export function plotField(bridge, container, topic, path) {
-  plot ??= new Plot(bridge, container);
-  return plot.add(topic, path);
-}
+export const plotField = (container, bridge, topic, path) => panel.get(container, bridge).add(topic, path);
 
 // The same for TOPIC/FIELD/PATH, which names both (see Plot.addPath)
-export async function plotPath(bridge, container, text) {
-  plot ??= new Plot(bridge, container);
-  return plot.addPath(text);
-}
+export const plotPath = (container, bridge, text) => panel.get(container, bridge).addPath(text);

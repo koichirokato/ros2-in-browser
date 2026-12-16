@@ -1,6 +1,6 @@
 // The Topics panel: the topics in the graph with their types, through the bridge (bridge.js).
 // Click a topic to see its latest message, as `ros2 topic echo` would print it.
-import { makePanel } from "./panels.js";
+import { singlePanel } from "./panels.js";
 
 const ECHO_RATE = 5;      // messages a second drawn while a topic is open
 const ARRAY_SHOWN = 16;   // the items of an array shown; the rest are counted
@@ -42,23 +42,11 @@ export function renderMessage(value, path = "") {
   return frag;
 }
 
-let open = null;   // the panel, if it is open
-
-// Open the Topics panel (or close it if it is open). onField(topic, path), if given, is called when
-// a number in a message is clicked.
-export function toggleTopics(bridge, container, { onField } = {}) {
-  if (open) { open.close(); return; }
+// toggleTopics(container, bridge, { onField }): open the Topics panel, or close it if it is open.
+// onField(topic, path), if given, is called when a number in a message is clicked.
+export const { toggle: toggleTopics } = singlePanel("Topics", (view, bridge, { onField } = {}) => {
   const echoes = new Map();   // topic -> its open message view
   let timer = 0;
-  const close = () => {
-    clearTimeout(timer);
-    for (const e of echoes.values()) e.stop();
-    view.panel.remove();
-    open = null;
-  };
-  const view = makePanel(container, close);
-  open = { close };
-  view.setTitle("Topics");
   view.setInfo("starting the bridge…");
   const list = document.createElement("div");
   list.className = "body topics";
@@ -86,7 +74,7 @@ export function toggleTopics(bridge, container, { onField } = {}) {
   async function refresh() {
     try {
       const topics = await bridge.topics();
-      if (!open) return;
+      if (view.closed) return;
       view.setInfo(`${topics.length} topics`);
       const seen = new Set();
       let prev = null;
@@ -118,7 +106,12 @@ export function toggleTopics(bridge, container, { onField } = {}) {
     } catch (e) {
       view.setInfo(String(e.message ?? e));
     }
-    if (open) timer = setTimeout(refresh, 2000);
+    if (!view.closed) timer = setTimeout(refresh, 2000);
   }
+  bridge.start().catch(() => {});
   refresh();
-}
+  return () => {
+    clearTimeout(timer);
+    for (const e of echoes.values()) e.stop();
+  };
+});

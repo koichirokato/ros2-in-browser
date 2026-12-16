@@ -27,19 +27,17 @@
   nav button.active { color: #fff; background: #000; }
   nav button .close { margin-left: 8px; color: #888; }
   nav button .close:hover { color: #f48771; }
-  nav #new-tab { background: none; color: #9cdcfe; }
-  nav #new-tab:disabled { color: #555; cursor: default; }
+  nav #new-tab, nav #tools button { background: none; color: #9cdcfe; }
+  nav #new-tab:disabled, nav #tools button:disabled { color: #555; cursor: default; }
   /* The panels' buttons, at the right of the tabs */
   nav #tools { margin-left: auto; display: flex; gap: 2px; }
-  nav #tools button { background: none; color: #9cdcfe; }
-  nav #tools button:disabled { color: #555; cursor: default; }
   /* The terminals, and the panels in a column at their right: the terminals narrow while a panel is open */
   #main { flex: 1; min-height: 0; display: flex; }
   #terms { flex: 1; min-width: 0; position: relative; overflow: hidden; background: #000; }
   /* display: none, not visibility: hidden, so xterm stops rendering hidden tabs */
   .pane { position: absolute; inset: 0; padding: 4px 8px; display: none; }
   .pane.active { display: block; }
-  /* Image panels (viewer.js), over the terminals' top right */
+  /* The panels (panels.js) */
   #views { width: min(480px, 45vw); flex: none; display: flex; flex-direction: column; gap: 8px; padding: 8px; overflow: auto; background: #1e1e1e; }
   #views:empty { display: none; }
   .view { background: #252526; border: 1px solid #444; border-radius: 6px; flex: none; }
@@ -61,9 +59,11 @@
   .topics .type { color: #888; }
   .topics .echo { margin: 2px 0 6px 12px; color: #ccc; }
   .topics .echo .sub { margin-left: 12px; }
-  .topics .echo .num { color: #b5cea8; }
+  .topics .echo .num { color: #b5cea8; cursor: pointer; }
+  .topics .echo .num:hover { text-decoration: underline; }
   .topics .echo .more { color: #888; }
   .view:focus { outline: 1px solid #9cdcfe; }
+  /* Gamepad */
   .pad { display: block; width: 100%; touch-action: none; user-select: none; -webkit-user-select: none; }
   .pad .shell { fill: #3a3a3a; }
   .pad .well { fill: #1e1e1e; }
@@ -75,8 +75,8 @@
   .pad .btn.shoulder { fill: #2e2e2e; }
   .pad .btn.on { fill: #9cdcfe; }
   .pad .btn.on + text { fill: #1e1e1e; }
-  .topics .echo .num { cursor: pointer; }
-  .topics .echo .num:hover { text-decoration: underline; }
+  .pad text { fill: #ddd; font: 13px system-ui, sans-serif; text-anchor: middle; pointer-events: none; }
+  /* Plot */
   .plot { font: 12px system-ui, sans-serif; color: #efefef; }
   .plot form { display: flex; gap: 4px; margin: 4px 0; }
   .plot input { flex: 1; font: 12px ui-monospace, monospace; background: #1e1e1e; color: #efefef; border: 1px solid #444; border-radius: 4px; padding: 3px 6px; }
@@ -90,20 +90,20 @@
   .plot canvas { cursor: crosshair; }
   .plot .tip { position: absolute; top: 8px; background: #252526; border: 1px solid #444; border-radius: 4px; padding: 4px 8px; pointer-events: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .plot .tip .time { color: #9c9c9c; }
+  /* 3D */
   .view3d { padding: 0 0 4px; font: 12px system-ui, sans-serif; }
   .view3d .controls { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 4px 8px; color: #9c9c9c; }
   .view3d select { font: 12px ui-monospace, monospace; background: #1e1e1e; color: #efefef; border: 1px solid #444; border-radius: 4px; }
   .view3d .layers { display: flex; flex-wrap: wrap; gap: 2px 10px; }
   .view3d .layers label { font-family: ui-monospace, monospace; color: #efefef; white-space: nowrap; }
   .view3d .stage canvas { display: block; touch-action: none; cursor: grab; }
-  .pad text { fill: #ddd; font: 13px system-ui, sans-serif; text-anchor: middle; pointer-events: none; }
 </style>
 </head>
 <body>
 <header>
   <h1>ROS 2 Jazzy in the browser</h1>
   <span id="status">Starting…</span>
-  <span>Try: <code>ros2 run demo_nodes_cpp talker</code> here and <code>ros2 run demo_nodes_py listener</code> in a new tab; for your camera, open <a href="?addons=camera">?addons=camera</a>, run <code>ros2 run v4l2_camera v4l2_camera_node</code> and <code>show_image</code> in a new tab</span>
+  <span>Try: <code>ros2 run demo_nodes_cpp talker</code> here and <code>ros2 run demo_nodes_py listener</code> in a new tab; for your camera, open <a href="?addons=camera">?addons=camera</a>, run <code>ros2 run v4l2_camera v4l2_camera_node</code> and <code>show_image</code> in a new tab; for all the panels (drive the Sim with the Gamepad, see it in 3D), open <a href="?addons=tf,teleop">?addons=tf,teleop</a></span>
 </header>
 <nav id="tabs"><button id="new-tab" title="New tab (Alt+T)" disabled>+ New tab</button>
   <span id="tools"><button id="open-topics" title="The topics, and their messages" disabled>Topics</button>

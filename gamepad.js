@@ -9,7 +9,7 @@
 // teleop_twist_joy (?addons=teleop), works as with a real gamepad: axes [left X, left Y, right X,
 // right Y, left trigger, right trigger], the sticks positive left and up in [-1, 1], the triggers 0
 // released and -1 pressed; buttons (BUTTONS) 0 or 1.
-import { makePanel } from "./panels.js";
+import { singlePanel } from "./panels.js";
 
 const RATE = 20;            // messages a second, as joy's autorepeat_rate
 const DEADZONE = 0.05;      // as joy's deadzone
@@ -41,22 +41,9 @@ const SVG = `
 
 const KEYS = { KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1], KeyA: [1, 0], ArrowLeft: [1, 0], KeyD: [-1, 0], ArrowRight: [-1, 0] };
 
-let open = null;
-
-export function toggleGamepad(bridge, container) {
-  if (open) { open.close(); return; }
+export const { toggle: toggleGamepad } = singlePanel("Gamepad", (view, bridge) => {
   const joy = bridge.publisher("/joy", "sensor_msgs/msg/Joy");
   let timer = 0, raf = 0;
-  const close = () => {
-    clearInterval(timer);
-    cancelAnimationFrame(raf);
-    joy.close();
-    view.panel.remove();
-    open = null;
-  };
-  const view = makePanel(container, close);
-  open = { close };
-  view.setTitle("Gamepad");
   view.panel.insertAdjacentHTML("beforeend", SVG);
   view.panel.tabIndex = 0;   // for the keys
   const svg = view.panel.querySelector("svg");
@@ -67,11 +54,13 @@ export function toggleGamepad(bridge, container) {
   const keys = new Set();
   let pad = null;   // the real gamepad's id
 
-  const sticks = [...svg.querySelectorAll(".stick")].map((g) => ({
-    g, well: g.querySelector(".well"), knob: g.querySelector(".knob"), pointer: null,
-  }));
-  // how far a knob moves from the center: it stays over its well
-  const travel = (s) => +s.well.getAttribute("r") - 0.6 * +s.knob.getAttribute("r");
+  const sticks = [...svg.querySelectorAll(".stick")].map((g) => {
+    const well = g.querySelector(".well"), knob = g.querySelector(".knob");
+    // travel: how far the knob moves from the center (it stays over its well)
+    return { g, knob, cx: +well.getAttribute("cx"), cy: +well.getAttribute("cy"),
+      travel: +well.getAttribute("r") - 0.6 * +knob.getAttribute("r"), pointer: null };
+  });
+  const btns = [...svg.querySelectorAll(".btn")].map((el) => [el, +el.dataset.b]);
   const toSvg = (e) => {
     const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse());
     return [pt.x, pt.y];
@@ -86,8 +75,7 @@ export function toggleGamepad(bridge, container) {
   for (const [i, s] of sticks.entries()) {
     const move = (e) => {
       const [px, py] = toSvg(e);
-      const r = travel(s);
-      setStick(i, -(px - +s.well.getAttribute("cx")) / r, -(py - +s.well.getAttribute("cy")) / r);
+      setStick(i, -(px - s.cx) / s.travel, -(py - s.cy) / s.travel);
     };
     s.g.addEventListener("pointerdown", (e) => {
       e.preventDefault();
@@ -100,9 +88,9 @@ export function toggleGamepad(bridge, container) {
     const release = (e) => { if (s.pointer === e.pointerId) { s.pointer = null; setStick(i, 0, 0); } };
     s.g.addEventListener("pointerup", release);
     s.g.addEventListener("pointercancel", release);
+    s.g.addEventListener("lostpointercapture", release);
   }
-  for (const el of svg.querySelectorAll(".btn")) {
-    const b = +el.dataset.b;
+  for (const [el, b] of btns) {
     el.addEventListener("pointerdown", (e) => { e.preventDefault(); buttons[b] = 1; view.panel.focus(); el.setPointerCapture(e.pointerId); });
     const up = () => { buttons[b] = 0; };
     el.addEventListener("pointerup", up);
@@ -125,7 +113,15 @@ export function toggleGamepad(bridge, container) {
     if (e.code === "Space") buttons[0] = 0;
     else if (keys.delete(e.code)) keysToStick();
   });
-  view.panel.addEventListener("blur", () => { keys.clear(); keysToStick(); buttons[0] = 0; });
+  // let go of everything when the panel loses the focus or the page is hidden
+  const letGo = () => {
+    for (const [i, s] of sticks.entries()) if (s.pointer !== null) { s.pointer = null; setStick(i, 0, 0); }
+    keys.clear(); keysToStick();
+    buttons.fill(0);
+  };
+  view.panel.addEventListener("blur", letGo);
+  const onHidden = () => { if (document.hidden) letGo(); };
+  document.addEventListener("visibilitychange", onHidden);
 
   // The real gamepad, if one is connected: the first with the standard mapping, or the first
   const readPad = () => {
@@ -162,13 +158,12 @@ export function toggleGamepad(bridge, container) {
   const draw = () => {
     readPad();
     for (const [i, s] of sticks.entries()) {
-      const r = travel(s);
-      s.knob.setAttribute("cx", +s.well.getAttribute("cx") - axes[2 * i] * r);
-      s.knob.setAttribute("cy", +s.well.getAttribute("cy") - axes[2 * i + 1] * r);
+      s.knob.setAttribute("cx", s.cx - axes[2 * i] * s.travel);
+      s.knob.setAttribute("cy", s.cy - axes[2 * i + 1] * s.travel);
       s.g.classList.toggle("on", axes[2 * i] !== 0 || axes[2 * i + 1] !== 0);
     }
     const b = pressed();
-    for (const el of svg.querySelectorAll(".btn")) el.classList.toggle("on", b[+el.dataset.b] === 1);
+    for (const [el, i] of btns) el.classList.toggle("on", b[i] === 1);
     raf = requestAnimationFrame(draw);
   };
   raf = requestAnimationFrame(draw);
@@ -181,4 +176,10 @@ export function toggleGamepad(bridge, container) {
     view.setInfo(`/joy · left ${fmt(axes[0])} ${fmt(axes[1])}` + (held ? ` · ${held}` : "") +
       (pad ? ` · ${pad.replace(/\s*\(.*$/, "")}` : " · drag, or W A S D and Space"));
   }, 1000 / RATE);
-}
+  return () => {
+    clearInterval(timer);
+    cancelAnimationFrame(raf);
+    joy.close();
+    document.removeEventListener("visibilitychange", onHidden);
+  };
+});

@@ -14,6 +14,19 @@ To run several nodes in one terminal, tmux is in the image too: here `tmux`, `Ct
 
 More packages come as add-ons, chosen in the URL: `?addons=tf` adds tf2 and robot_state_publisher, `?addons=camera` v4l2_camera, `?addons=teleop` teleop_twist_joy (see [Add-ons](#add-ons)).
 
+### Links
+
+`addons` is the page's only URL parameter, so these are the pages to link to, on the site published from this repository ([https://koichirokato.github.io/ros2-in-browser/](https://koichirokato.github.io/ros2-in-browser/)):
+
+| Link | For |
+| --- | --- |
+| [`/`](https://koichirokato.github.io/ros2-in-browser/) | `ros2 run`, talker and listener; the Topics, Plot and Sim panels |
+| [`/?addons=tf`](https://koichirokato.github.io/ros2-in-browser/?addons=tf) | tf2 (`tf2_echo`, `static_transform_publisher`); TF in the 3D panel and the Sim's `/tf` |
+| [`/?addons=camera`](https://koichirokato.github.io/ros2-in-browser/?addons=camera) | the browser's camera (`v4l2_camera_node`) and `show_image` |
+| [`/?addons=teleop`](https://koichirokato.github.io/ros2-in-browser/?addons=teleop) | the Gamepad panel driving `/cmd_vel` through `teleop_twist_joy` |
+| [`/?addons=tf,teleop`](https://koichirokato.github.io/ros2-in-browser/?addons=tf,teleop) | all the panels: drive the Sim with the Gamepad, and see it in 3D with TF |
+| [`/?addons=tf,camera,teleop`](https://koichirokato.github.io/ros2-in-browser/?addons=tf,camera,teleop) | everything |
+
 ### Camera
 
 The browser's camera is the guest's `/dev/video0` (V4L2, up to 1280x720 at 30 frames a second). Open the page with `?addons=camera`, and [v4l2_camera](https://github.com/tier4/ros2_v4l2_camera) publishes it on `/image_raw`:
@@ -82,14 +95,15 @@ The topics of those types are found in the graph, each with a box to hide it. Ev
 The panels go through `browser_bridge`, a guest program (rclpy) that the page starts on pipes when a panel first needs it (it takes 10 to 15 s), and that publishes and subscribes for them. From JavaScript, with `bridge.js`:
 
 ```js
-const stop = bridge.subscribe("/chatter", (msg) => console.log(msg.data));   // the type is looked up
+await bridge.start();                                                         // a panel's button starts it too
+const stop = bridge.subscribe("/chatter", (msg) => console.log(msg.data));   // the type is the publishers'
 const pub = bridge.publisher("/cmd_vel", "geometry_msgs/msg/Twist");
 pub.publish({ linear: { x: 0.5 } });                                          // fields left out keep their defaults
 pub.publish({ header: { stamp: "now" } });                                    // a Time as "now": the guest's time now
-await bridge.topics();                                                        // [["/chatter", ["std_msgs/msg/String"]], ...]
+await bridge.topics();                                                        // [["/chatter", ["std_msgs/msg/String"]], ...] (it does not start the bridge)
 ```
 
-Messages are plain objects, as JSON: arrays are lists, and NaN and infinities in messages that arrive are `null` (JSON has neither). A subscription takes the QoS of the topic's publishers (best effort if one of them is, transient local if all of them are), and `{ rate: HZ }` limits how many messages a second reach the page. Images are better shown with `show_image`, which sends their bytes as they are.
+Messages are plain objects, as JSON: arrays are lists, and NaN and infinities in messages that arrive are `null` (JSON has neither). A subscription waits until the topic has a publisher, and takes its QoS (best effort if one of them is, transient local if all of them are, so a latched `/tf_static` published later arrives), and `{ rate: HZ }` limits how many messages a second reach the page. Images are better shown with `show_image`, which sends their bytes as they are.
 
 Known limitations: [docs/limitations.md](docs/limitations.md).
 
