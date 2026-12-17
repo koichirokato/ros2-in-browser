@@ -9,4 +9,4 @@
 | Camera calibration | v4l2_camera warns that `~/.ros/camera_info/unkernel_host_camera.yaml` is not found, and publishes an empty `camera_info`. |
 | Building packages | No C/C++ compiler and no `colcon`. |
 | Tools left out of the image | CMake, cppcheck, uncrustify, binutils, Python linters (`ament_flake8` and others), pytest, Tcl/Tk (`tkinter`). See [`scripts/ros-exclude.txt`](../scripts/ros-exclude.txt). |
-| Talking to ROS 2 on your PC | Not possible: DDS discovery is limited to the guest. |
+| Talking to ROS 2 on your PC | Only over rmw_zenoh, through a Wisp server on the PC (`?wisp=`, see [ROS 2 on your PC](../README.md#ros-2-on-your-pc)): DDS discovery is limited to the guest. |

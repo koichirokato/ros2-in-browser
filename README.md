@@ -16,7 +16,7 @@ More packages come as add-ons, chosen in the URL: `?addons=tf` adds tf2 and robo
 
 ### Links
 
-`addons` is the page's only URL parameter, so these are the pages to link to, on the site published from this repository ([https://koichirokato.github.io/ros2-in-browser/](https://koichirokato.github.io/ros2-in-browser/)):
+`addons` chooses the add-ons (and `wisp` joins ROS 2 on your PC: [ROS 2 on your PC](#ros-2-on-your-pc)), so these are the pages to link to, on the site published from this repository ([https://koichirokato.github.io/ros2-in-browser/](https://koichirokato.github.io/ros2-in-browser/)):
 
 | Link | For |
 | --- | --- |
@@ -104,6 +104,32 @@ await bridge.topics();                                                        //
 ```
 
 Messages are plain objects, as JSON: arrays are lists, and NaN and infinities in messages that arrive are `null` (JSON has neither). A subscription waits until the topic has a publisher, and takes its QoS (best effort if one of them is, transient local if all of them are, so a latched `/tf_static` published later arrives), and `{ rate: HZ }` limits how many messages a second reach the page. Images are better shown with `show_image`, which sends their bytes as they are.
+
+### ROS 2 on your PC
+
+The page's ROS 2 can join the ROS 2 on another machine, such as a PC on the same network as a phone: then the PC's `ros2 topic list` shows the page's topics, and the panels show the PC's (the Topics panel lists them, Plot and 3D draw them, the Sim drives by the PC's `/cmd_vel`, and the Gamepad's `/joy` reaches the PC). A browser cannot open TCP connections, so the page sends the guest's TCP over a WebSocket to a [Wisp](https://github.com/MercuryWorkshop/wisp-protocol) server on the PC, and ROS 2 talks over [rmw_zenoh](https://github.com/ros2/rmw_zenoh): a Zenoh router in the guest joins the Zenoh router on the PC.
+
+On the PC (ROS 2 Jazzy with `ros-jazzy-rmw-zenoh-cpp`, and Node.js):
+
+```sh
+# the Zenoh router; the PC's ROS 2 programs use rmw_zenoh too
+export RMW_IMPLEMENTATION=rmw_zenoh_cpp
+ros2 run rmw_zenoh_cpp rmw_zenohd
+# in another terminal: the Wisp server, on port 8080, that lets the page reach the router's port (7447) only
+npx -y -p @mercuryworkshop/wisp-js@0.5.4 wisp-js-server -H 0.0.0.0 -P 8080 \
+  -O '{"allow_private_ips": true, "port_whitelist": [7447], "allow_udp_streams": false}'
+```
+
+Then open the page with the PC's address on the network in `?wisp=`, here 192.168.1.10:
+
+[`https://koichirokato.github.io/ros2-in-browser/?wisp=ws://192.168.1.10:8080`](https://koichirokato.github.io/ros2-in-browser/?wisp=ws://192.168.1.10:8080)
+
+and in other terminals on the PC, `export RMW_IMPLEMENTATION=rmw_zenoh_cpp` before `ros2 ...`. `?zenoh=tcp/HOST:PORT` names another router (by default the host of `?wisp=`, port 7447), and `?wisp=` goes with `?addons=` as usual.
+
+- Chrome asks once for access to devices on the local network: allow it. From the published page (HTTPS), a `ws://` address works only as a private IP address (192.168.x.x, 10.x.x.x, 172.16-31.x.x) or a `.local` name; elsewhere, use `wss://` with a certificate the browser trusts.
+- Chrome on an iPhone (WebKit) does not allow `ws://` from an HTTPS page: use `wss://`.
+- Everything the PC and the page send each other goes through the Wisp server; camera images are large (640x480 rgb8 at 30 a second is 27 MB/s), so lower their size and rate.
+- The PC's ROS 2 must use rmw_zenoh: one that uses DDS does not see the page's nodes.
 
 Known limitations: [docs/limitations.md](docs/limitations.md).
 

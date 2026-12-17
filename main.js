@@ -9,6 +9,7 @@
 // topic in a panel on the page (viewer.js).
 // The panels' buttons (Topics, Gamepad, Sim, Plot, 3D) talk to ROS 2 through guest/browser_bridge (bridge.js).
 // The first tab is the guest's console; each new tab is a shell on its own pty (vm.spawn).
+// ?wisp=ws://PC:PORT joins ROS 2 on another machine: rmw_zenoh, over a Wisp server there (remoteRos()).
 import { createKernel, createCamera } from "./vendor/unkernel/web.mjs";
 import { serveImages } from "./viewer.js";
 import { Bridge } from "./bridge.js";
@@ -91,6 +92,22 @@ function connect(term, write, resize) {
   term.onResize(({ cols, rows }) => resize(cols, rows));
 }
 
+// ---- ROS 2 on another machine ----
+// ?wisp=ws://HOST:PORT names a Wisp server (a WebSocket that carries the guest's TCP), and
+// ?zenoh=tcp/HOST:PORT the Zenoh router the guest's ROS 2 connects to (default: HOST of ?wisp=, port 7447).
+// Returns null without ?wisp=.
+function remoteRos(params) {
+  const wisp = params.get("wisp");
+  if (!wisp) return null;
+  let url;
+  try { url = new URL(wisp); } catch { url = null; }
+  if (!url || !/^wss?:$/.test(url.protocol)) throw new Error(`?wisp= must be a ws:// or wss:// URL, not ${wisp}`);
+  const host = url.hostname.includes(":") && !url.hostname.startsWith("[") ? `[${url.hostname}]` : url.hostname;
+  const zenoh = params.get("zenoh") ?? `tcp/${host}:7447`;
+  if (!/^(tcp|tls)\/[\w.\-[\]:]+:\d+$/.test(zenoh)) throw new Error(`?zenoh= must be like tcp/192.168.1.10:7447, not ${zenoh}`);
+  return { wisp: url.href, zenoh };
+}
+
 // ---- Kernel ----
 const consoleTab = addTab("Console", { closable: false });
 
@@ -105,10 +122,22 @@ if (globalThis.waitingForServiceWorker) {
   // ignoreValidator: GitHub Pages edges disagree on ETags, so check the size only.
   // chunkSize: bytes per Range request; small chunks make the first run wait on many round trips.
   const http = (name) => ({ kind: "http", url: new URL(name, location.href).href, readOnly: true, ignoreValidator: true, chunkSize: 1 << 20 });
-  const addons = [...new Set((new URLSearchParams(location.search).get("addons") ?? "").split(",").map((a) => a.trim()).filter(Boolean))];
+  const params = new URLSearchParams(location.search);
+  const addons = [...new Set((params.get("addons") ?? "").split(",").map((a) => a.trim()).filter(Boolean))];
+  const link = remoteRos(params);
   const unknown = addons.filter((a) => !Object.hasOwn(ADDONS, a));
   if (unknown.length) throw new Error(`no add-on ${unknown.join(", ")} (there are: ${Object.keys(ADDONS).join(", ") || "none"})`);
   if (addons.length > MAX_ADDONS) throw new Error(`at most ${MAX_ADDONS} add-ons at once`);
+  if (link) {
+    // Open the Wisp server from the page first: if Chrome asks for access to the local network, it asks
+    // here (the kernel's worker opens it again), and a server that cannot be reached is said plainly
+    status(`Connecting to ${link.wisp}… (if the browser asks for access to devices on your local network, allow it)`);
+    await new Promise((resolve, reject) => {
+      const ws = new WebSocket(link.wisp);
+      ws.onopen = () => { ws.close(); resolve(); };
+      ws.onerror = () => reject(new Error(`cannot reach the Wisp server ${link.wisp}`));
+    });
+  }
   status(`Booting Debian (${cpus} CPU)…`);
   const term = consoleTab.term;
   const vm = await createKernel({
@@ -122,6 +151,8 @@ if (globalThis.waitingForServiceWorker) {
     onOutput: (b) => term.write(b),
     // The browser's camera as /dev/video0 (V4L2); it is asked for only when a guest program starts streaming
     camera: createCamera(),
+    // ?wisp=: the guest's TCP goes out through that Wisp server (a WebSocket), to reach ROS 2 on another machine
+    ...(link && { net: { kind: "net", backend: { kind: "wisp", servers: link.wisp } } }),
   });
   globalThis.vm = vm;                   // for debugging
   connect(term, (d) => vm.write(d), (cols, rows) => vm.resize(cols, rows));
@@ -153,6 +184,17 @@ if (globalThis.waitingForServiceWorker) {
   ].join(" && ");
   const r = await vm.exec("sh", ["-c", setup], { user: "root" });
   if (r.exitCode !== 0) throw new Error(`mounting ROS 2 failed (${r.exitCode}): ${r.stderr}`);
+  // With ?wisp=, every ROS 2 program in the guest (shells, the panels' bridge) uses rmw_zenoh, and a
+  // Zenoh router in the guest joins the router on the other machine: the page's nodes and that machine's
+  // are one ROS 2 graph, while what goes between the page's own nodes stays in the guest.
+  // (The guest has no IPv6, so the router listens on 127.0.0.1 only: rmw_zenoh's nodes connect there.)
+  if (link) {
+    await vm.exec("sh", ["-c", "echo 'export RMW_IMPLEMENTATION=rmw_zenoh_cpp' >> /etc/profile.d/ros.sh"], { user: "root" });
+    const config = `listen/endpoints=["tcp/127.0.0.1:7447"];connect/endpoints=["${link.zenoh}"]`;
+    const z = await vm.exec("bash", ["-lc", "ZENOH_CONFIG_OVERRIDE=\"$1\" setsid /opt/rosenv/lib/rmw_zenoh_cpp/rmw_zenohd" +
+      " > /tmp/rmw_zenohd.log 2>&1 < /dev/null &", "_", config]);
+    if (z.exitCode !== 0) throw new Error(`starting the Zenoh router failed (${z.exitCode}): ${z.stderr}`);
+  }
   // The guest's programs for the page: show_image [TOPIC] shows an image topic in a panel (viewer.js),
   // browser_bridge publishes and subscribes for the panels (bridge.js)
   const programs = ["show_image", "browser_bridge"];
@@ -216,7 +258,7 @@ if (globalThis.waitingForServiceWorker) {
     if (e.altKey && e.code === "KeyT") { e.preventDefault(); if (!e.repeat) newShell(); }
   }, true);
 
-  status(`Ready (${elapsed()}, ${cpus} CPU${addons.length ? ", add-ons: " + addons.join(", ") : ""})`);
+  status(`Ready (${elapsed()}, ${cpus} CPU${addons.length ? ", add-ons: " + addons.join(", ") : ""}${link ? ", ROS 2 over " + link.zenoh : ""})`);
   document.title = "ready: " + document.title;
   term.focus();
 } catch (e) {
