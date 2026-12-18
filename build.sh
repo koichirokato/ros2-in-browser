@@ -25,7 +25,7 @@ cd "$HERE"
 VERSION=$(node -p 'require("unkernel/package.json").version')
 
 mkdir -p "$DIST/vendor/unkernel" "$DIST/vendor/xterm" "$DIST/vendor/three" "$DIST/guest"
-cp index.html main.js viewer.js panels.js bridge.js topics.js gamepad.js sim.js plot.js view3d.js sw.js "$DIST/"
+cp index.html main.js addons.js viewer.js panels.js bridge.js topics.js gamepad.js sim.js plot.js view3d.js sw.js "$DIST/"
 cp guest/show_image guest/browser_bridge "$DIST/guest/"
 # The SDK's browser files (cli and node are not needed)
 cp -r node_modules/unkernel/dist/. "$DIST/vendor/unkernel/"

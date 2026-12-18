@@ -76,6 +76,7 @@
   .pad .btn.on { fill: #9cdcfe; }
   .pad .btn.on + text { fill: #1e1e1e; }
   .pad text { fill: #ddd; font: 13px system-ui, sans-serif; text-anchor: middle; pointer-events: none; }
+  .padopt { display: block; padding: 0 8px 6px; font: 12px system-ui, sans-serif; color: #ccc; cursor: pointer; }
   /* Plot */
   .plot { font: 12px system-ui, sans-serif; color: #efefef; }
   .plot form { display: flex; gap: 4px; margin: 4px 0; }
@@ -103,7 +104,7 @@
 <header>
   <h1>ROS 2 Jazzy in the browser</h1>
   <span id="status">Starting…</span>
-  <span>Try: <code>ros2 run demo_nodes_cpp talker</code> here and <code>ros2 run demo_nodes_py listener</code> in a new tab; for your camera, open <a href="?addons=camera">?addons=camera</a>, run <code>ros2 run v4l2_camera v4l2_camera_node</code> and <code>show_image</code> in a new tab; for all the panels (drive the Sim with the Gamepad, see it in 3D), open <a href="?addons=tf,teleop">?addons=tf,teleop</a></span>
+  <span>Try: <code>ros2 run demo_nodes_cpp talker</code> here and <code>ros2 run demo_nodes_py listener</code> in a new tab; for your camera, open <a href="?addons=camera">?addons=camera</a>, run <code>ros2 run v4l2_camera v4l2_camera_node</code> and <code>show_image</code> in a new tab; the panels at the right load what they need (drive the Sim with the Gamepad, see it in 3D)</span>
 </header>
 <nav id="tabs"><button id="new-tab" title="New tab (Alt+T)" disabled>+ New tab</button>
   <span id="tools"><button id="open-topics" title="The topics, and their messages" disabled>Topics</button>
